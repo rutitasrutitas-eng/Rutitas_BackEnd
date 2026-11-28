@@ -326,6 +326,38 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             }));
 
+    // CONTENT-SAFETY-001: candidate synthetic text limit.
+    options.AddPolicy("moderation-text", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.Identity?.IsAuthenticated == true &&
+            context.User.FindFirst("sub") is { } subject
+                ? "user:" + subject.Value
+                : "ip:" + (context.Connection.RemoteIpAddress?
+                    .ToString() ?? "unknown"),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    // CONTENT-SAFETY-001: candidate synthetic image limit.
+    options.AddPolicy("moderation-image", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.Identity?.IsAuthenticated == true &&
+            context.User.FindFirst("sub") is { } subject
+                ? "user:" + subject.Value
+                : "ip:" + (context.Connection.RemoteIpAddress?
+                    .ToString() ?? "unknown"),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
     options.RejectionStatusCode = 429;
 
     options.OnRejected = async (context, token) =>
@@ -371,7 +403,27 @@ builder.Services.AddSingleton<
 builder.Services.AddScoped<
     Rutitas.Api.Services.AccountDeletionAdmissionFilter>();
 
+builder.Services.AddSingleton<
+    Rutitas.Api.Services.ContentSafetyRuntime>(sp =>
+{
+    var configuration =
+        sp.GetRequiredService<IConfiguration>();
+
+    var environment =
+        sp.GetRequiredService<IHostEnvironment>();
+
+    return Rutitas.Api.Services.ContentSafetyRuntime.Create(
+        configuration.GetValue<bool>("ContentSafety:Enabled"),
+        environment.EnvironmentName,
+        configuration["ContentSafety:Provider"],
+        sp.GetRequiredService<TimeProvider>());
+});
+
 var app = builder.Build();
+
+// Validate isolation before the existing database startup.
+_ = app.Services.GetRequiredService<
+    Rutitas.Api.Services.ContentSafetyRuntime>();
 
 // ========================================
 // 8. VALIDAR CONFIGURACION
@@ -537,6 +589,9 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+
+app.UseMiddleware<
+    Rutitas.Api.Services.ModerationBodyLimitMiddleware>();
 
 // ========================================
 // 12. ENDPOINTS

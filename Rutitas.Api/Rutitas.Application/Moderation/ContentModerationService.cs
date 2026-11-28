@@ -1,0 +1,126 @@
+using Rutitas.Application.Interfaces;
+
+namespace Rutitas.Application.Moderation;
+
+public sealed class ModerationUnavailableException
+    : Exception
+{
+    public ModerationUnavailableException()
+        : base("Moderation unavailable.")
+    {
+    }
+}
+
+public sealed class ContentModerationService
+{
+    private readonly IContentSafetyProvider _provider;
+    private readonly ModerationPolicy _policy;
+    private readonly ModerationDecisionStore _store;
+    private readonly TimeProvider _clock;
+    private readonly TimeSpan _timeout;
+
+    public ContentModerationService(
+        IContentSafetyProvider provider,
+        ModerationPolicy policy,
+        ModerationDecisionStore store,
+        TimeProvider clock,
+        TimeSpan timeout)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        if (timeout <= TimeSpan.Zero ||
+            timeout > TimeSpan.FromSeconds(8))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout));
+        }
+
+        _provider = provider;
+        _policy = policy;
+        _store = store;
+        _clock = clock;
+        _timeout = timeout;
+    }
+
+    public async Task<ModerationResult> EvaluateSyntheticTextAsync(
+        TextModerationRequest request,
+        string ownerId,
+        long sessionVersion,
+        string resourceId,
+        long contentVersion,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var binding = ModerationBinding.ForText(
+            ownerId,
+            sessionVersion,
+            resourceId,
+            contentVersion,
+            request);
+
+        if (!binding.IsValid())
+        {
+            throw new ArgumentException(
+                "Invalid internal moderation binding.");
+        }
+
+        using var budget =
+            CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken);
+
+        budget.CancelAfter(_timeout);
+
+        ModerationProviderResult providerResult;
+
+        try
+        {
+            providerResult = await _provider
+                .ModerateTextAsync(request, budget.Token)
+                .WaitAsync(budget.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+            when (budget.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                "Moderation evaluation timed out.");
+        }
+        catch (Exception)
+        {
+            throw new ModerationUnavailableException();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (budget.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                "Moderation evaluation timed out.");
+        }
+
+        var decision = _policy.Evaluate(providerResult);
+
+        var result = new ModerationResult(
+            Guid.NewGuid(),
+            decision,
+            ModerationPolicy.Version,
+            _clock.GetUtcNow());
+
+        if (decision == ModerationDecision.Approved &&
+            !_store.TryRegister(result, binding))
+        {
+            throw new ModerationUnavailableException();
+        }
+
+        return result;
+    }
+}

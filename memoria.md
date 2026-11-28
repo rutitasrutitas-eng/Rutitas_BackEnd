@@ -134,3 +134,37 @@ Fuentes detalladas: [documentos consultados](docs/fuentes-consultadas.md). Estad
 - Se reforzó el test para que control válido y JWT sin `sub` se generen con el mismo helper, clave y parámetros de issuer/audience/expiración, difiriendo en el claim `sub`. Commit final de código `2e8495ffde1120f5cc45b941747c5b9e23792532`. Run [43543201150](https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/actions/runs/43543201150): 3 jobs success y las cinco suites 71/71 (0 fallidas/omitidas); Gitleaks success, NuGet 0 advisories, build normal 0 warnings/errores y análisis 186 warnings/0 errores.
 - La documentación quedó en commit `5247fdb472c632b9a762d765ba905002092bd568`; run [43543616458](https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/actions/runs/43543616458) pasó también los tres jobs y las cinco suites.
 - No se modificó la rama de Mark ni `main`; no se hizo merge, no se usó Atlas productivo ni Azure.
+
+
+## CONTENT-SAFETY-001 experimental - 2026-11-27
+
+Se registra un incremento experimental independiente
+del paquete historico de arquitectura base.
+
+- Autorizacion Mock y ratificacion condicionada SkiaSharp.
+- Base oficial ffe93e73381a556ba0ffff48172599fbfd4f51ce.
+- PR #11 integrado y cinco jobs posteriores exitosos.
+- Regresion local consolidada: 208/208.
+- Casos nuevos Mock: 170.
+- Inventario proyectado CI: 370.
+- Funcionalidad deshabilitada por defecto y Testing only.
+
+Documentacion:
+specs/016-content-safety-001/
+
+Evidencias:
+specs/016-content-safety-001/evidencias/mock-2026-11-27/
+
+La autorizacion posterior se limita a este incremento.
+No ratifica ni modifica la Constitucion, AGENTS o las
+decisiones generales de arquitectura base.
+
+Persiste una discrepancia documental de fase que requiere
+conciliacion por la autoridad humana competente.
+
+El PR Draft fue autorizado, pero su publicacion aun no
+se ha efectuado en el momento de este registro.
+
+Auditoria nativa y CI Linux pendientes.
+Merge, Azure real y produccion: NO-GO.
+Presupuesto adicional autorizado: 0 MXN.
