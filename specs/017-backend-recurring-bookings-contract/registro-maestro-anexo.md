@@ -1,0 +1,18 @@
+# Registro maestro Backend — actualización candidata al 28/11/2026
+
+Anexo de seguimiento independiente; no sustituye ni modifica el registro maestro oficial sin verificar su ubicación y contenido. Fuentes: resultados previos aportados por Mark, PR #7 y #11, y autorizaciones de DaRa. No representa una nueva validación ni una ejecución conjunta.
+
+| Incremento | Estado | Evidencia / pendiente |
+|---|---|---|
+| Backend base | Integrado en main | 7 operaciones iniciales; base inspeccionada ffe93e73381a556ba0ffff48172599fbfd4f51ce |
+| DELETE-001 | Publicación e integración completadas, ratificadas por DaRa | PR #7, SHA final b1edfca0a27081f17edb01943d9dbeb9d7c00b9b, merge 071b9484e50fcc227c2f91c346754c711d8c121e, CI #66 4/4 PASS; pendientes validación conjunta Android, privacidad, retención y autorización productiva |
+| MAPS-001 Mock | Cierre local | feature/maps-001-mock, 60abcaa21e9e82fa4d381198bd8f081446b7fffa; 130 nuevas, 330/330 regresión local; publicación/ratificación y seguridad pendientes, no Azure real |
+| Content Safety Mock | Cierre local | feature/content-safety-001-mock, 7ee6acc8ee109c3d2f9387566d73e1f04dde63c3; 181 nuevas en evidencia acumulada local, auditoría nativa independiente y publicación pendientes |
+| BACKEND-RECURRENT / ANDROID-006 / BYRON-001 | Documental, candidato v0.2 validado | 11 operaciones propuestas, 17 esquemas, 45 ejemplos PASS, 50 REC NOT_RUN; conciliación de Ame sobre v0.2 y Byron pendientes; rama/commit/PR Draft autorizados con preflight externo y presupuesto |
+| ANDROID-005 (dependencia de coordinación) | PR #12 Draft, sin merge según verificación previa | SHA 15417365c923462127b121b34a3f45e77e605e9f; CI #69 3/3 verificados; 109/109 locales reportadas (3 de aislamiento incluidas); duplicidad histórica abierta en ANDROID-006 |
+
+Balance histórico: 17 operaciones implementadas en incrementos previos (7 base + 4 DELETE + 2 Content Safety Mock + 4 MAPS Mock), no todas integradas en main ni habilitadas en producción. 311 nuevas pruebas funcionales acumuladas en los dos Mock, no ejecución conjunta. Las 11 operaciones nuevas no se suman al total implementado. Sin nuevos gastos autorizados. NO-GO productivo.
+
+PR DELETE-001: https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/pull/7
+CI DELETE-001: https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/actions/runs/45947187300
+PR ANDROID-005: https://github.com/rutitasrutitas-eng/Rutitas_App/pull/12

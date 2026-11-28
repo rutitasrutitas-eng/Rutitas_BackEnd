@@ -1,0 +1,29 @@
+# Compatibilidad y decisiones — estado de revisión
+
+| ID | Acuerdo/propuesta | Estado | Responsable pendiente |
+|---|---|---|---|
+| D01 | Catálogo Route separado de PublishedRoute, salida y reserva | Conformidad bilateral / separación salida ratificada | Validar campos exactos de clases |
+| D02 | RouteTemplate ↔ catálogo; RideOffer ↔ publicación; routes/RouteEntity local representa publicación según matriz recibida | Hipótesis, no equivalencia de clases probada | Ame |
+| D03 | IDs locales Room separados de IDs remotos opacos; mapping por cuenta y recurso | Conformidad bilateral; formato y ciclo pendientes | Ame / Byron |
+| D04 | trip_instances.id local ↔ TripInstance.tripInstanceId remoto por mapping, no igualdad automática | Concepto ratificado; mapping candidato | Ame |
+| D05 | days, recurring ↔ patrón, timeZoneId, hora local y UTC Z | Candidato; llegada y reglas zona pendientes | Ame / DaRa |
+| D06 | Capacidad y disponibilidad independiente; no bajar debajo de ocupación | Ratificado / conformidad bilateral | Byron: invariantes |
+| D07 | BookingEntity.ownerUserId ↔ passengerId interno, JWT sub; seats; tripInstanceId | Candidato, autenticación ratificada conceptualmente | Ame / Byron |
+| D08 | PENDING_SYNC / RESULT_UNKNOWN local, CONFIRMED / CANCELLED remoto | Candidato, discrepancia PENDING activo no resuelta | Ame / Byron |
+| D09 | Cuatro nuevas escrituras; PATCH conservador, expectedVersion, scope mine | Aceptadas para revisión; semántica específica no ratificada | Ame / DaRa |
+| D10 | Índice único activo y transacciones con saldo/resultado; última plaza y cancelación única | Invariantes ratificadas, mecanismo candidato | Byron |
+| D11 | Idempotency-Key actor+clave y fingerprint de método/ruta/payload/version | Nueva propuesta v0.2; cambia ámbito v0.1 | Byron |
+| D12 | Problem.code y 6 conflictos nuevos; 403 permiso funcional /404 ajeno | Candidato | Ame / Byron |
+| D13 | Legacy nullable local; no fechas, IDs, saldo ni estado artificiales | Preservación ratificada; migración pendiente | Ame / DaRa |
+| D14 | Backend fuente de verdad conectado | Ratificado | Detalle de sync y reconciliación |
+| D15 | Generación, horizonte, cancelación y reprogramación de salida, modificaciones de geometría | Abierto, excluido de implementación | Equipo |
+
+La correspondencia se basa en los tres documentos de Ame y su respuesta posterior, no en revisión directa del código Android. La regresión Android-005 permanece independiente. No existe aprobación tripartita ni autorización de implementación.
+
+## Criterios de aceptación documental
+
+- 11 operaciones, 17 esquemas, autenticación y errores declarados; DTO de escritura estrictos y sin propietario/saldo manipulable.
+- Matriz REC-01 a REC-50, todos NOT_RUN; futuras pruebas de MongoDB y Room aislados.
+- Verificar estructura, referencias, positivos y negativos; ejecutar validador integral OpenAPI v0.2 antes de publicación.
+- Resolver o registrar explícitamente desacuerdos; ninguna afirmación de compatibilidad funcional sin pruebas.
+- Documentar preflight externo y presupuesto, separar publicación de código y documentación, PR Draft sin merge.
