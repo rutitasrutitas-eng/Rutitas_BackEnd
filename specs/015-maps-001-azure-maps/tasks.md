@@ -44,3 +44,8 @@
 - [ ] T33 Ejecutar una prueba controlada y documentar consumo.
 - [ ] T34 Obtener autorización separada para commit/push/PR.
 - [ ] T35 No desplegar sin aprobación expresa.
+
+
+## Resultado local Mock (2026-11-27)
+
+Consultar [matriz de verificacion local](evidencias/mock-2026-11-27/matriz-pruebas-mock-local.md) y [evidencia de regresion](evidencias/mock-2026-11-27/README.md). Esta actualizacion no ratifica el contrato, las tareas de Azure ni los gates oficiales. Conciliacion DaRa/Ame y publicacion pendientes.

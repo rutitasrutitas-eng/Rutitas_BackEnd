@@ -371,7 +371,13 @@ builder.Services.AddSingleton<
 builder.Services.AddScoped<
     Rutitas.Api.Services.AccountDeletionAdmissionFilter>();
 
+Rutitas.Api.Maps.MapsRegistration.Add(builder.Services);
+
 var app = builder.Build();
+
+// Fail closed before database initialization.
+_ = app.Services.GetRequiredService<
+    Rutitas.Api.Maps.MapsRuntime>();
 
 // ========================================
 // 8. VALIDAR CONFIGURACION
@@ -534,6 +540,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseRouting();
+Rutitas.Api.Maps.MapsRegistration.Use(app);
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

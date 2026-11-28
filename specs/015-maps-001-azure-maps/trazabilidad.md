@@ -33,3 +33,8 @@ Esta numeracion es propuesta y debe conciliarse
 con la metodologia oficial de Rutitas.
 
 No equivale a la aprobacion formal de los gates.
+
+
+## Resultado local Mock (2026-11-27)
+
+Consultar [matriz de verificacion local](evidencias/mock-2026-11-27/matriz-pruebas-mock-local.md) y [evidencia de regresion](evidencias/mock-2026-11-27/README.md). Esta actualizacion no ratifica el contrato, las tareas de Azure ni los gates oficiales. Conciliacion DaRa/Ame y publicacion pendientes.
