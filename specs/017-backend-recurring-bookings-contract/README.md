@@ -1,6 +1,6 @@
 # BACKEND-RECURRENT-05 — Candidato contractual v0.2
 
-**Fecha:** 28/11/2026. **Estado:** exclusivamente documental, conciliación bilateral parcial; pendiente Byron y ratificación final de DaRa. NO IMPLEMENTADO. Base oficial inspeccionada: `ffe93e73381a556ba0ffff48172599fbfd4f51ce`. No reemplaza los siete endpoints originales ni altera DELETE-001, MAPS-001 o Content Safety. No migra Room ni modifica datos. Presupuesto adicional 0 MXN.
+**Fecha:** 28/11/2026. **Estado:** exclusivamente documental, conformidad tripartita de principios con observaciones; Gate SDD-1 y ratificación final pendientes. NO IMPLEMENTADO. Base oficial inspeccionada: `ffe93e73381a556ba0ffff48172599fbfd4f51ce`. No reemplaza los siete endpoints originales ni altera DELETE-001, MAPS-001 o Content Safety. No migra Room ni modifica datos. Presupuesto adicional 0 MXN.
 
 ## Fuentes
 
@@ -36,7 +36,7 @@ Se mantienen las siete operaciones de v0.1 y se agregan cuatro, todas NO IMPLEME
 
 Todas requieren JWT; escrituras requieren Idempotency-Key. 401 identidad inválida; 403 actor sin permiso funcional; 404 recurso no visible/ajeno; 400 datos inválidos; 409 conflicto; 429 límite; 500/503 error seguro y posible resultado incierto. Los seis nuevos códigos de conflicto son VERSION_CONFLICT, CAPACITY_BELOW_OCCUPIED, TRIP_HAS_ACTIVE_BOOKINGS, DUPLICATE_TRIP_OCCURRENCE, HISTORICAL_CAPACITY_UNRESOLVED, PUBLICATION_NOT_EDITABLE. Respuestas con Problem y code estable; no exponer datos sensibles. El JSON Schema verifica forma, no integridad referencial ni reglas dependientes de persistencia. El error no acredita rollback salvo resultado terminal inequívoco.
 
-## Integridad y atomicidad (revisión Byron pendiente)
+## Integridad y atomicidad (principios favorables de Byron; mecanismos pendientes)
 
 Propuesta de índice único parcial para CONFIRMED sobre (passengerId, tripInstanceId), excluyendo legacy; validar soporte de MongoDB/topología y SQLite/Room antes de implementar. Si PENDING remoto retiene plazas, deberá entrar en unicidad y saldo, con expiración explícita. Candidato remoto inicial CONFIRMED/CANCELLED; PENDING_SYNC y RESULT_UNKNOWN pertenecen a intención local, no al DTO conectado. No se declara acuerdo final sobre estados.
 
@@ -50,4 +50,6 @@ Propuesta de idempotencia: ámbito actor autenticado + clave, fingerprint normal
 
 ## Puertas y riesgos
 
-Ame: conformidad conceptual favorable y condicionada para DTO y flujos; resolver A01–A07 en la matriz conjunta (IDs, estados locales, coordenadas, encuentro/precio/vehículo/conductor, idempotencia, versión, históricos). Confirmar mapping de clases y llegada. Byron: aprobar o corregir transacciones, índice, idempotencia, concurrencia y política de cuenta. DaRa: ratificar alcance, decisiones, implementación y migración por separado. Verificar integración Vercel/Azure, automatizaciones, CI, runners y presupuesto antes de push/PR. Solo archivos documentales en rama nueva desde base oficial; no arrastrar commits Mock, no editar workflows. La validación de ejemplos se ejecutó en Linux; validador OpenAPI integral de v0.2 no disponible en este entorno. El validador integral se ejecutó posteriormente en Windows con PASS (14 positivos, 31 negativos); zona horaria NOT_RUN por datos IANA ausentes. No repetir por esta actualización documental. No se han ejecutado HTTP, MongoDB ni Room. Los 50 escenarios de matriz son candidatos NOT_RUN, no pruebas aprobadas.
+Ame: conformidad conceptual favorable y condicionada para DTO y flujos; resolver A01–A07 en la matriz conjunta (IDs, estados locales, coordenadas, encuentro/precio/vehículo/conductor, idempotencia, versión, históricos). Confirmar mapping de clases y llegada. Byron: conformidad funcional favorable con observaciones; validar diseño de transacciones, índice, idempotencia, concurrencia y política de cuenta. Ver sección 8 de la matriz conjunta. DaRa: ratificar alcance, decisiones, implementación y migración por separado. Verificar integración Vercel/Azure, automatizaciones, CI, runners y presupuesto antes de push/PR. Solo archivos documentales en rama nueva desde base oficial; no arrastrar commits Mock, no editar workflows. La validación de ejemplos se ejecutó en Linux; validador OpenAPI integral de v0.2 no disponible en este entorno. El validador integral se ejecutó posteriormente en Windows con PASS (14 positivos, 31 negativos); zona horaria NOT_RUN por datos IANA ausentes. No repetir por esta actualización documental. No se han ejecutado HTTP, MongoDB ni Room. Los 50 escenarios de matriz son candidatos NOT_RUN, no pruebas aprobadas.
+
+Revisión posterior REC-06.2: consultar sección 8 de la matriz conjunta para correspondencia 9→11, SeatRequest, salidas coincidentes, conformidad funcional de Byron y decisiones de negocio pendientes. PR Android #13 debe mantenerse Draft; no cambia la base Backend.

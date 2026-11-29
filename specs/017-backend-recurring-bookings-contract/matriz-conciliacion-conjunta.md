@@ -51,17 +51,17 @@ Los nombres Android son candidatos excepto los citados en los documentos de Ame.
 | Tema | Estado de acuerdo al corte | Cierre requerido / responsable |
 |---|---|---|
 | Separar catálogo, publicación, salida y reserva | Salida/identidad ratificadas por DaRa; Mark y Ame conformes con separación | Ame confirma mapping concreto; Byron revisa integridad |
-| Unicidad por pasajero y salida, capacidad independiente, Backend autoridad conectada | Principios ratificados por DaRa; conformidad Mark/Ame; Byron aún no confirmado | Byron: validación funcional y mecanismo |
+| Unicidad por pasajero y salida, capacidad independiente, Backend autoridad conectada | Principios ratificados por DaRa; conformidad Mark/Ame; Byron favorable a los principios, mecanismo pendiente | Byron: validación funcional y mecanismo |
 | Identificadores Room separados de remotos | Conformidad Mark/Ame | Definir mapping por cuenta/recurso y generación |
 | Cuatro nuevas operaciones | Mark/Ame de acuerdo en evaluarlas; semántica v0.2 no ratificada | Ame revisa DTO; DaRa ratifica alcance; Byron revisa concurrencia |
 | Edición sin reducir bajo ocupación ni cambio silencioso de horario | Conformidad Mark/Ame | Byron: invariantes y carreras; DaRa: cancelación/reprogramación |
 | PENDING activo vs PENDING_SYNC/RESULT_UNKNOWN | Discrepancia abierta | Ame distingue estados locales; Byron: confirmar si se requiere retención remota, expiración, unicidad y saldo (A02) |
 | Version/expectedVersion | Principio favorable Mark/Ame; DaRa acepta observación | Byron: versión y serialización; Ame: UX conflicto 409 (A06) |
-| Idempotencia | Propuesta Mark; sin conformidad Byron | Clave actor+intención, fingerprint, replay, reintento, retención/expiración, commit incierto |
+| Idempotencia | Propuesta Mark; conformidad de principio de Byron; mecanismo pendiente | Clave actor+intención, fingerprint, replay, reintento, retención/expiración, commit incierto |
 | Fecha, zona y llegada | Fecha/hora estructuradas ratificadas; piloto America/Mexico_City candidato | Ame/DaRa: arrival, horizonte, ocurrencias simultáneas y reglas de zona |
 | Legacy #11/#12 | Preservación ratificada; Ame/Mark conformes | Room FK nullable candidata; no fechas/ID artificiales, sin recalcular saldo; Byron valida política |
 | Elegibilidad conductor, moderación, privacidad y DELETE-001 | Abierto | Mark/Byron/DaRa: permisos del servidor, eliminación, retención, no modificar módulos previos |
-| Aprobación por los tres responsables | NO CONFIRMADA | Ame condicionada; obtener respuesta de Byron y cerrar discrepancias A01–A07; no sustituir por aprobación de DaRa |
+| Aprobación por los tres responsables | NO CONFIRMADA | Ame y Byron condicionados; cerrar discrepancias A01–A07 y decisiones de sección 8; no sustituir por aprobación de DaRa |
 
 ## 4. Criterios de aceptación y evidencia disponible
 
@@ -102,7 +102,7 @@ Publicación: rama `feature/backend-recurring-bookings-contract`, únicamente do
 
 ## 7. Observaciones Android v0.2 — actualización 28/11/2026 (REC-06.1)
 
-Fuente: mensajes de Ame y ratificación de coordinación de DaRa del 28/11/2026. Ame emite conformidad conceptual favorable y conformidad condicionada para DTO y flujos; DaRa acepta las siete observaciones para conciliación, no autoriza implementación ni ratifica mecanismos aún abiertos. No se ha recibido conformidad específica de Byron. El OpenAPI v0.2 se conserva byte a byte: las propuestas siguientes no son campos ni operaciones vigentes.
+Fuente: mensajes de Ame y ratificación de coordinación de DaRa del 28/11/2026. Ame emite conformidad conceptual favorable y conformidad condicionada para DTO y flujos; DaRa acepta las siete observaciones para conciliación, no autoriza implementación ni ratifica mecanismos aún abiertos. Al corte REC-06.1 no se había recibido conformidad específica de Byron; la respuesta posterior se registra en sección 8. El OpenAPI v0.2 se conserva byte a byte: las propuestas siguientes no son campos ni operaciones vigentes.
 
 | ID | Observación y decisión actual | Propuesta técnica para revisión conjunta | Dependencias / aceptación candidata |
 |---|---|---|---|
@@ -117,7 +117,50 @@ Fuente: mensajes de Ame y ratificación de coordinación de DaRa del 28/11/2026.
 ### Puertas y prioridades actualizadas
 
 - Prioridad 1: acordar con Ame los campos reales de sus formularios y flujos, especialmente coordenadas, encuentro, precio, vehículo y conductor; identificar fuente y DTO mínimo. Esta brecha es real: Location requiere name/lat/lng y PublishedRoute/TripInstance/Booking no incluyen esos datos completos.
-- Prioridad 2: obtener revisión explícita de Byron sobre A02, A05, A06, unicidad, último asiento, cancelación, versionado y política histórica; definir tratamiento de precio y cambios de salida con reservas. No presentar conformidad tripartita sin respuesta.
+- Prioridad 2: concretar mecanismos con Byron tras su revisión favorable sobre A02, A05, A06, unicidad, último asiento, cancelación, versionado y política histórica; definir tratamiento de precio y cambios de salida con reservas. No presentar conformidad tripartita definitiva mientras subsistan discrepancias.
 - Prioridad 3: ratificar discrepancias y evaluar cambios de OpenAPI solo después de acordar su alcance. No sumar operaciones o escenarios funcionales a los 11/17/50 originales sin decisión expresa. Todas las propuestas de aceptación nuevas permanecen pendientes, no ejecutadas.
 - Publicación documental: commit inicial 7198fd5776fa7bb385404143c16356589529e4bf, base Backend ffe93e73381a556ba0ffff48172599fbfd4f51ce; PR Draft autorizado sujeto a preflight de automatizaciones y presupuesto. La conciliación es condicionada y debe quedar visible en el PR. El merge Android c0374d72616925a18f1c2c136905e8cf9b9061ce pertenece a otro repositorio y no modifica la base Backend.
 - 45 comprobaciones JSON Schema y validador integral PASS previamente; zona horaria NOT_RUN en Windows; 50 REC NOT_RUN. No se repitieron validaciones ni se implementaron endpoints, migraciones ni servicios externos. Presupuesto adicional 0 MXN. NO-GO productivo.
+
+## 8. Conciliación tripartita — observaciones de DaRa y Byron (REC-06.2)
+
+Fuentes: mensajes de coordinación y revisión BYRON-001 recibidos el 28/11/2026; matriz Android original del paquete ANDROID006; OpenAPI 0.2 validado. Dictamen propuesto: PASS documental previo / conformidad tripartita de principios con observaciones / Gate SDD-1 pendiente. Las decisiones de esta sección prevalecen sobre estados históricos de revisión en secciones anteriores, no sobre el contrato YAML. No hay autorización de implementación ni pruebas funcionales. PR Android #13 abierto, sin merge, no Draft al corte de verificación; Ame debe devolverlo a Draft. DaRa autoriza correcciones documentales en el mismo PR, commit/push/CI condicionados, no nuevas ramas.
+
+### 8.1 Correspondencia de las 9 operaciones lógicas Android con 11 HTTP candidatas
+
+Prefijo común `/api/v1`. Las primeras nueve filas reproducen las operaciones lógicas de la matriz original Android; las últimas dos no aparecen como operaciones independientes allí. Las rutas son las del YAML v0.2, no APIs desplegadas.
+
+| Operación lógica | Método y ruta | Responsabilidad / DTO principal |
+|---|---|---|
+| Consultar rutas publicadas | GET /published-routes | Backend lista y pagina; Android muestra PublishedRoutePage |
+| Publicar una ruta | POST /published-routes | Conductor elegible, CreatePublishedRouteRequest -> PublishedRoute |
+| Actualizar ruta propia | PATCH /published-routes/{publishedRouteId} | Propiedad, expectedVersion, UpdatePublishedRouteRequest -> PublishedRoute |
+| Consultar salidas | GET /published-routes/{publishedRouteId}/trips | Fecha/visibilidad, TripPage |
+| Consultar disponibilidad | GET /trips/{tripInstanceId} | Servidor autoritativo, TripInstance |
+| Crear reserva | POST /trips/{tripInstanceId}/bookings | Byron/Mark: unicidad/saldo, CreateBookingRequest -> Booking |
+| Consultar mis reservas | GET /bookings/me | JWT sub, BookingPage |
+| Consultar reservas de salida propia | GET /trips/{tripInstanceId}/bookings | Titularidad conductor, DriverBookingPage |
+| Cancelar reserva | POST /bookings/{bookingId}/cancel | Titularidad, restitución única, 204 |
+| Adicional: crear salida | POST /published-routes/{publishedRouteId}/trips | Conductor, CreateTripInstanceRequest -> TripInstance |
+| Adicional: editar salida | PATCH /trips/{tripInstanceId} | Conductor, expectedVersion, UpdateTripInstanceRequest -> TripInstance |
+
+No confundir editar una publicación con editar una salida materializada. Ame debe confirmar el flujo para las dos operaciones adicionales; no se agrega un endpoint. Si se requiere editar geometría, zona, estado o cancelar/reprogramar una salida completa, el PATCH actual no lo soporta: decisión explícita antes de cambiar contrato.
+
+### 8.2 Acuerdos, discrepancias y decisiones solicitadas
+
+| ID | Tema | Acuerdo / propuesta para ratificación | Responsable y criterio pendiente |
+|---|---|---|---|
+| B01 | Estados y SeatRequest | Acuerdo: PENDING_SYNC/RESULT_UNKNOWN son locales, no descuentan capacidad por sí mismos. Propuesta: CONFIRMED única reserva activa remota, CANCELLED terminal; SeatRequest separado de Booking, sin asumir que es una entidad remota ni retiene plazas. Si representa solicitud de aprobación del conductor, definir transición, autorización y operaciones específicas, sin ocultarlas bajo Booking. Byron no recomienda retenciones temporales sin decisión de negocio. | DaRa decide reserva directa frente a solicitud/aceptación y retención; Ame confirma semántica SeatRequest real; Byron valida invariantes. |
+| B02 | IDs y mapping | Acuerdo: Long local y String remoto no intercambiables. Propuesta: asociación durable por cuenta y tipo de recurso; ID remoto opaco, único en ámbito; mapping creado al recibir resultado autoritativo. RouteTemplate ↔ Route y RideOffer ↔ PublishedRoute son hipótesis de mapeo de clases, no igualdad ni casting. | Ame inventario de clases/campos/IDs; Mark DTO; prueba futura de reinicio y aislamiento. |
+| B03 | Salidas coincidentes | Propuesta v0.2: unicidad de (publishedRouteId, departureAtUtc) canónico; fecha civil + hora + zona deben corresponder a ese instante, rechazar hora ambigua/inexistente. Dos publicaciones distintas a la misma hora no son automáticamente duplicadas; DaRa decide si se permiten salidas paralelas, y reglas de conductor/vehículo compartidos. Si se permiten dos salidas de la misma publicación al mismo instante, requieren identidad adicional explícita, nunca deducida del horario. | DaRa ratifica; Ame/Byron revisan caso de misma fecha/hora, otra fecha, otra publicación, cambio de horario y carrera de creación. |
+| B04 | Atomicidad y capacidad | Acuerdo: saldo por salida, una reserva activa por pasajero/salida, última plaza sin sobreventa, cancelación devuelve una sola vez, nueva reserva tras cancelar si reservable. Propuesta técnica: índice único parcial CONFIRMED sobre pasajero+salida, índice de ocurrencia B03, transacción en réplica MongoDB con actualización condicional de estado/fecha/saldo y versión; mutación de reserva, saldo y resultado durable juntos. Cancelación condicionada a transición CONFIRMED -> CANCELLED. | Mark/Byron: verificar soporte y consistencia en futura prueba aislada autorizada; sin código, índices o transacciones ahora. No fallback no transaccional. |
+| B05 | Idempotencia y resultado incierto | Acuerdo: misma clave en reintentos, contenido diferente se rechaza, resultado original recuperable. Propuesta: actor+clave únicos, fingerprint de método/recurso/payload/version, permiso antes de replay; persistir resultado con mutación. Ante commit incierto, resolver commit o consultar registro durable según driver; Android conserva intención/clave, no confirma asiento ni crea otra solicitud. Definir retención, vencimiento, búsqueda/replay, errores transitorios y reconciliación; no retry ciego tras expirar. | Mark/Byron mecanismo y retención; Ame persistencia y UX; DaRa política de retención/privacidad. |
+| B06 | Versiones/edición | Acuerdo: expectedVersion, no sobrescribir; capacidad no menor que ocupación, sin cambio silencioso de horario con reservas. Propuesta: incrementar versión de salida en mutaciones relevantes, escritura condicional compartida por reserva/cancelación/edición. 409 VERSION_CONFLICT -> recuperar datos, mostrar diferencia, confirmar nueva intención solo tras reconciliar previa. | DaRa decide cancelación/reprogramación y capacidad máxima; Ame UX; Mark/Byron reglas de carrera. |
+| B07 | Datos de formularios | Brecha real: Location exige name/lat/lng; YAML no contiene punto de encuentro, precio, vehículo, llegada ni perfil conductor completo. Propuestas A03/A04: coordenadas verificadas/selección explícita, punto de encuentro independiente si procede, precio por asiento entero en unidades menores y moneda (sin cobros), vehículo elegible, perfil conductor mínimo autorizado, política de snapshot por salida/reserva. Sin inventar coordenadas ni datos, usar MAPS Mock como geocodificación real o activar Azure. | Ame entrega inventario exacto de campos, obligatoriedad, origen y visibilidad por pantalla; Mark DTO/privacidad; Byron reglas de precio/consistencia; DaRa alcance. |
+| B08 | Históricos | Ratificado: #11/#12 intactas, sin fechas, IDs, relaciones, estados ni saldo artificiales. FK nullable local candidata, no importar confirmaciones ambiguas, no recalcular inventario; bloquear venta si capacidad histórica no conciliada. | Política legacy y futura migración no destructiva por aprobar. |
+
+### 8.3 Puertas
+
+- Las 17 definiciones del YAML y la matriz REC-01 a REC-50 permanecen idénticas. 45 comprobaciones JSON Schema y OpenAPI integral PASS previos; zona horaria NOT_RUN en Windows. No se ejecutaron pruebas nuevas; los 50 REC siguen NOT_RUN. Los criterios de esta sección amplían la discusión, no el conteo formal.
+- Pedir a DaRa ratificar B01, B03, B06 y alcance/privacidad de B07; B02/B04/B05 requieren concreción técnica conjunta. No declarar Gate SDD-1 PASS ni implementar hasta autorización específica.
+- Publicación Backend: mismo incremento y rama `feature/backend-recurring-bookings-contract`, commit anterior c15112935d21a581ae70b9a3f3a813c9b1f3db40. Push y PR Draft autorizados solo tras confirmar automatizaciones externas Vercel/Azure y presupuesto. PR puede registrar pendientes de conciliación. No modificar workflows, MAPS-001, Content Safety o DELETE-001. No merge, migración, implementación, infraestructura o despliegue. Presupuesto 0 MXN.
