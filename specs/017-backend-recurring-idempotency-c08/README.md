@@ -77,3 +77,16 @@ C08-02: 37 pruebas previstas (18 vectores positivos, 16 negativos y 3 controles 
 - Evidencia experimental para revisión Mark/Byron/Ulises; no sustituye REC/DELTA/BYRON oficiales, que permanecen NOT_RUN. Gate SDD-1 global NO APROBADO.
 
 Evidencia local C08-03/04: 16/16 PASS; 8 casos nuevos; C08-04.trx SHA256: C05D2ABE64D6FAD29F17FFA8DE7DF8655D5C07B3F298E7C535D868CA0B9A02E4.
+
+
+## C08-05 — Emisión y recuperación de credenciales (laboratorio)
+
+- Integra la firma C08-01, huella C08-02 y ledger C08-03: persistir metadatos, kid, nonce y digest antes de devolver una credencial sintética. Reconstrucción determinista con el mismo formato v1, tiempo, nonce y clave original; comparar digest y verificar firma. No almacenar token completo ni material de clave. No registrar secretos.
+- Dos entradas aisladas: emisión explícita de intención nueva (deduplicación por cuenta/entorno/intentId y binding) y recuperación sin creación. Una intención ausente o purgada en recuperación permanece UNKNOWN; no es prueba de no ejecución. No llamar a emisión nueva para recuperar una intención incierta. El contrato permite reconocimiento finito del intentId; el cliente debe conservar su intención y credencial.
+- Recuperación de emisión únicamente dentro de 24 h, incluso si ya se reclamó la clave; recuperar la credencial no concede permiso de ejecutar. No renovar por expiración ni rotación. El resolver sintético decide si el kid anterior está disponible/revocado. No garantiza rotación concurrente ni custodia real. No cambiar formato v1/serialización sin versionado y compatibilidad.
+- El argumento de autorización representa un hecho sintético inyectado, no JWT/autoridad real. El adaptador no está registrado. Excepciones de comunicación no disparan nueva emisión automática. La pérdida de respuesta se simula descartando la credencial emitida; no es inyección de commit ambiguo real.
+- Diez escenarios nuevos de MongoDB sintético: recuperación, concurrencia, conflicto, autorización, rotación, expiración, ausencia, corrupción, almacenamiento y purga/legacy. Pendientes autoridad real, emisor HTTP, revisión Ulises/Byron, Kotlin, límites de emisión, recuperación de reclamos irresueltos, fallo real de transporte/commit y política privacidad/DELETE-001. REC/DELTA/BYRON oficiales NOT_RUN; Gate SDD-1 global NO APROBADO. Sin datos reales, DI, cambios Android, migraciones, despliegue ni merge.
+
+Evidencia local C08-01 a C08-05: 86/86 PASS, 10 nuevos escenarios.
+- C08-05-Unit.trx: 60/60 PASS; SHA256: 01A99B1BE5EC5ABCBACE75F5E88574E2A83CCEF64205ADFB2E1A04126B9EF6E1
+- C08-05-Integration.trx: 26/26 PASS; SHA256: F53DFBD855363D5AF4D04B750DC872BED00E14DC1775E91D5357D3E9687AE6DA

@@ -32,12 +32,18 @@ public static class CandidateKeyRules
     }
     // Caller must supply trusted clock and a synthetic, injected signing key in this increment.
     // Durable issue deduplication and current authorization are NOT implemented here.
-    public static string SignCandidate(CommandBinding binding, string kid, byte[] key, DateTimeOffset issuedAt)
+    public static string SignCandidate(CommandBinding binding, string kid, byte[] key, DateTimeOffset issuedAt) =>
+        ReconstructCandidate(binding, kid, key, issuedAt, RandomNumberGenerator.GetBytes(32));
+
+    // Laboratory reconstruction only: use the exact persisted nonce, original kid and issue time.
+    // Caller must authorize recovery and compare the resulting digest to durable evidence.
+    public static string ReconstructCandidate(CommandBinding binding, string kid, byte[] key, DateTimeOffset issuedAt, byte[] nonce)
     {
-        if (!ValidBinding(binding) || !Id(kid) || key.Length < 32) throw new ArgumentException("Invalid signing input.");
+        if (!ValidBinding(binding) || !Id(kid) || key is null || key.Length < 32 || nonce is null || nonce.Length != 32)
+            throw new ArgumentException("Invalid signing input.");
         long issued = issuedAt.ToUnixTimeSeconds();
         if (issued < 0 || issued > DateTimeOffset.MaxValue.ToUnixTimeSeconds() - 86400) throw new ArgumentException("Invalid time.");
-        var claims = new KeyClaims(Encode(RandomNumberGenerator.GetBytes(32)), binding, issued, issued + 86400);
+        var claims = new KeyClaims(Encode(nonce), binding, issued, issued + 86400);
         string message = "v1." + kid + "." + Encode(JsonSerializer.SerializeToUtf8Bytes(claims));
         return message + "." + Encode(HMACSHA256.HashData(key, Encoding.ASCII.GetBytes(message)));
     }

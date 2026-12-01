@@ -15,7 +15,7 @@ public enum SyntheticIssue { Recorded, AlreadyRecorded, ConflictOrUnknown }
 public enum SyntheticRecovery { Unknown, Issued, InProgress, ReplayReference, ResultUnavailable }
 public sealed record SyntheticInspection(SyntheticRecovery State, string? ResultReference = null);
 
-public sealed class IsolatedC08IntentLedger
+public sealed partial class IsolatedC08IntentLedger
 {
     private readonly IMongoCollection<BsonDocument> rows;
     private bool initialized;
