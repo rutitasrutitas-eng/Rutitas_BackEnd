@@ -40,3 +40,28 @@ C08-02: 37 pruebas previstas (18 vectores positivos, 16 negativos y 3 controles 
 - Sin emisor HTTP ni persistencia atomica.
 - Sin escrituras conectadas.
 - Gate SDD-1 global: NO APROBADO.
+
+
+## C08-03 — Registro persistente experimental
+
+- Ledger MongoDB aislado, metadatos sintéticos exclusivamente; sin token en claro ni respuesta de negocio.
+- Identidad de intención por cuenta, entorno e intentId; índice único de digest de credencial; iniciar índice antes de cualquier escritura.
+- Registro y admisión CAS en un documento, sin reemisión automática; un reclamo pasa a UNRESOLVED, sin vencimiento para reasignación.
+- Resultado terminal sintético vinculado al reclamo; referencia recuperable durante 7 días; purga explícita de terminales a partir de max(expiración, terminal)+30 días.
+- Ausencia o discrepancia no autoriza ejecución ni acredita no ejecución. Una credencial vencida no se registra ni reclama.
+- No se emite JWT ni credencial HTTP, no hay custodia de secretos ni recuperación de una credencial perdida durante la emisión. No se verifica la credencial real en este adaptador de metadatos.
+- No se vincula el resultado terminal con una transacción de negocio: sigue pendiente la unidad atómica reserva/capacidad/resultado y tratamiento de commit ambiguo real. No usar este ledger para escrituras conectadas.
+- Revisión de privacidad/DELETE-001, autorización actual, firma/rotación/revocación, recuperación de emisión, canonicalización Kotlin y aceptación oficial pendientes.
+- Ocho pruebas de integración sintética previstas; CI y resultados locales por ejecutar.
+- Gate SDD-1 global NO APROBADO. Sin cambios en Program.cs, contratos, Azure, Android, producción o bases históricas.
+
+## C08-03 - Evidencia local
+
+- Integracion MongoDB sintetica: 8/8 PASS.
+- C08-03.trx SHA256: D2BB332264C7E035EE5CAEB3CAC03CE1831AD5BDBB4A18BDBCC59E32F9CC49FC
+- Loopback y replica set local verificados.
+- Total acumulado C08: 68 casos aprobados.
+- Sin transaccion de negocio ni emisor HTTP.
+- Sin escrituras conectadas.
+- REC/DELTA/BYRON oficiales: NOT_RUN.
+- Gate SDD-1 global: NO APROBADO.
