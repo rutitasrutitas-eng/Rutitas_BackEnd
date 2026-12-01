@@ -1,6 +1,8 @@
 # BACKEND-DELETE-001 — Plan de pruebas y evidencias
 
-**Estado:** casos diseñados, **NO ejecutados**. Usar `TimeProvider` simulado para avanzar siete días sin esperar. Datos estrictamente sintéticos. No atribuir los 72 casos previos a esta funcionalidad.
+**Corte vigente (2026-12-01):** código integrado en `main` mediante PR #7; verificación local sintética y CI satisfactorias. Aceptación integral y producción NO-GO; 28 escenarios Android–Backend NOT_RUN. El worker está deshabilitado por defecto y su registro se restringe a Testing. El estado efectivo de Azure/Atlas no ha sido comprobado.
+
+La matriz siguiente conserva los criterios de prueba. No atribuir automáticamente un PASS individual a cada ID por un total xUnit.
 
 | ID | Escenario | Criterio esperado | Tipo de evidencia |
 |---|---|---|---|
@@ -34,7 +36,6 @@
 | DEL-V21 | Error durante borrado definitivo | Estado recuperable; nunca marcar deleted antes de verificar |
 | DEL-V22 | Token de recuperacion en endpoints normales | HTTP 401 o 403 segun contrato; nunca concede acceso |
 
-Estas pruebas son propuestas pendientes de implementacion.
-
-El codigo HTTP definitivo y el mecanismo de recuperacion
-requieren acuerdo de contrato entre Backend y Movil.
+## Evidencia ejecutada y límites
+[PR #7](https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/pull/7), head `b1edfca0a27081f17edb01943d9dbeb9d7c00b9b`, merge `071b9484e50fcc227c2f91c346754c711d8c121e` (2026-11-27); [CI #66](https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/actions/runs/45947187300) SUCCESS; 170/170 pruebas locales Release (2 arquitectura, 9 contrato, 95 integración, 26 seguridad, 38 unitarias), según `evidencia-final-correcciones-pr7.md`. No sumar regresiones repetidas.
+Consultar también `cierre-local-publicacion-2026-11-26.md` y `matriz_conciliacion_local_2026-11-19.md` (cortes históricos). La asignación exhaustiva de evidencias por ID, retención/respaldos y aceptación conjunta permanecen pendientes.

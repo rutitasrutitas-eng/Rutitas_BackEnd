@@ -1,6 +1,8 @@
 # BACKEND-DELETE-001 — Especificación SDD de eliminación programada
 
-**Fuente de autorización:** instrucciones de coordinación del 18/11/2026. **Catálogo relacionado:** E04 en `specs/003-identidad-perfil/spec.md`. **Estado:** decisión `en_revision`; ejecución `no_iniciado`; verificación `no_ejecutada`; tipo previsto `real` (no implementado). **Alcance:** exclusivamente Backend local, datos sintéticos, costo adicional autorizado $0 MXN. **No se autoriza** commit, push, PR, merge, despliegue ni recursos de nube para esta tarea.
+**Corte vigente (2026-12-01):** código integrado en `main` mediante PR #7; verificación local sintética y CI satisfactorias. Aceptación integral y producción NO-GO; 28 escenarios Android–Backend NOT_RUN. El worker está deshabilitado por defecto y su registro se restringe a Testing. El estado efectivo de Azure/Atlas no ha sido comprobado.
+
+Fuente inicial: coordinación 18/11/2026; E04. Autorización 01/12/2026: conciliación documental, commit, push y PR, sin despliegue.
 
 ## Objetivo y alcance
 Permitir al titular autenticado solicitar la eliminación de su cuenta, bloquear su uso normal inmediatamente, permitir recuperación segura solo antes de siete días exactos y ejecutar el borrado definitivo y verificable de los datos personales asociados cuando venza el plazo. La desactivación **no** equivale a la eliminación definitiva. No incluye crear servicios de pago ni modificar los siete endpoints existentes de manera incompatible.
@@ -11,7 +13,7 @@ Permitir al titular autenticado solicitar la eliminación de su cuenta, bloquear
 | DEL-R01 | Solicitud autenticada | Identidad exclusivamente del JWT validado; sin JWT, HTTP 401; solicitud exitosa registra estado pendiente y fechas UTC en una operación atómica de cambio de estado. |
 | DEL-R02 | Plazo exacto | `deleteAfterUtc = requestedAtUtc + TimeSpan.FromDays(7)` desde un `TimeProvider` inyectable; comparaciones UTC. |
 | DEL-R03 | Suspensión inmediata | JWTs ordinarios, incluidos tokens anteriores, no permiten perfil, rutas, modificación ni cualquier recurso protegido tras pasar a `pending_deletion`. |
-| DEL-R04 | Recuperación restringida | Reautenticación independiente contra credenciales existentes y emisión de credencial temporal de alcance `deletion:cancel` únicamente; nunca aceptar esa credencial como JWT normal. No devolver credenciales de recuperación en logs. |
+| DEL-R04 | Recuperación restringida | Reautenticación independiente contra credenciales existentes y emisión de credencial temporal de alcances `deletion:read` y `deletion:cancel` exclusivamente; nunca aceptar esa credencial como JWT normal. No devolver credenciales de recuperación en logs. |
 | DEL-R05 | Cancelación limitada | Solo antes del vencimiento, si no empezó el borrado irreversible, usando credencial restringida validada; cambio atómico a `active`, invalidación de autorización de recuperación y de sesiones anteriores. |
 | DEL-R06 | Duplicados y carreras | Solicitudes repetidas no renuevan la fecha; cancelación versus inicio de eliminación se decide con actualización condicional atómica y versión/estado. |
 | DEL-R07 | Ejecución idempotente | Al vencer, procesador recuperable tras reinicio reclama el trabajo; reintentos no duplican efectos ni borran datos ajenos; no depender solo de TTL. |
@@ -24,27 +26,26 @@ Permitir al titular autenticado solicitar la eliminación de su cuenta, bloquear
 ## Estados de dominio propuestos
 `active` → `pending_deletion` → `deleting` → `deleted` (si existe registro mínimo de auditoría permitido). Cancelación: `pending_deletion` → `active` solo si `nowUtc < deleteAfterUtc` y el borrado no ha sido reclamado. `deleting` no puede cancelarse. Los campos y registros de auditoría deben tener una política de datos mínima aprobada.
 
-## Contrato API candidato — pendiente de acuerdo con Ame
-Base `/api/v1`, formato JSON camelCase y RFC 7807/9457 `ProblemDetails` compatible con el servicio actual.
+## Contrato local implementado
 
-| Método y ruta candidata | Autorización | Respuesta candidata | Errores candidatos |
-|---|---|---|---|
-| `DELETE /users/me` | JWT normal de cuenta activa | `202 Accepted`, `{status:"pending_deletion",requestedAtUtc,deleteAfterUtc}` | 401, 409, 429, 503 |
-| `GET /users/me/deletion` | JWT normal solo hasta solicitar; después exige alcance de recuperación | `200 OK`, `{status,requestedAtUtc,deleteAfterUtc}` | 401, 404, 429 |
-| `POST /auth/deletion/recovery` | Reautenticación controlada; no JWT normal | `200 OK`, credencial corta con alcance cancel únicamente | 400, 401, 429, 503 |
-| `POST /users/me/deletion/cancel` | Credencial restringida `deletion:cancel` | `200 OK`, `{status:"active"}` (o `204`; decidir con Ame) | 401, 409, 410, 429, 503 |
+Referencia: `contracts/openapi-delete-v04-local.yaml`, sin modificar sus versiones ni autorizaciones históricas. Conformidad técnica de diseño v0.3 documentada; v0.4 es implementación local, no aprobación de despliegue.
 
-**IMPORTANTE:** estos códigos, cuerpos, rutas y credenciales son propuestas, no un contrato aprobado. Para `GET` durante suspensión, acordar si el token restringido permite únicamente consultar estado y cancelar, o si se usa una autorización adicional `deletion:status`. Nunca permitir privilegios generales. Definir protección de duplicados, enumeración de cuentas, CSRF según cliente, reintentos, revocación y compatibilidad Android con Ame antes del código de API.
+| Operación bajo `/api/v1` | Control y resultado local |
+|---|---|
+| DELETE `/users/me` | JWT ordinario activo; 202 si se confirma solicitud; 503 si no hay admisión segura. |
+| GET `/users/me/deletion` | Credencial restringida de recuperación; 200 estado, 410 cuando corresponda a titular acreditado. |
+| POST `/auth/deletion/recovery` | Reautenticación elegible; 200 con credencial opaca de 300 s, hash persistido, permisos deletion:read y deletion:cancel. |
+| POST `/users/me/deletion/cancel` | Credencial restringida; 200 confirmado antes del vencimiento, consume credencial y exige nuevo login. |
 
-## Inventario de datos por cerrar
-Confirmados en implementación actual: colección `users` (email, `PasswordHash`, nombre, teléfono, estado, fechas), `revoked_tokens` (revocación JWT) y `routes` (propiedad/relación todavía por comprobar). Otros módulos en `specs/004` a `010` describen funcionalidades futuras, **no se consideran colecciones ya implementadas**. Deben inventariarse colecciones, almacenamiento externo, índices, referencias, auditorías, datos compartidos y respaldos antes de declarar borrado integral. Prohibido eliminar rutas compartidas sin reglas de propiedad verificadas.
+El plazo de siete días corresponde a la recuperación, no es promesa de borrado remoto a los siete días. Los errores, idempotencia de persistencia y reconciliación siguen el YAML. Consultar estado no consume la credencial. El JWT ordinario suspendido no autoriza consultas de recuperación.
 
+## Inventario y privacidad
+Consultar `inventario-datos.md` y `propuesta-retencion-privacidad.md`. La eliminación física local no acredita borrado integral de todos los datos, respaldos o recursos compartidos.
 ## Decisiones abiertas bloqueantes
-1. Aprobación del contrato con Ame y coordinación, incluidas las semánticas HTTP definitivas.
-2. Mecanismo de reautenticación, token de recuperación (lifetime, one-time/rotación, revocación, rate limit), y comportamiento de login ordinario mientras la cuenta está pendiente.
-3. Inventario real de datos y propietarios, política de retención y excepciones legales aprobadas.
-4. Estrategia de transición atómica/reintentos y si se usarán transacciones MongoDB, con soporte real del entorno local.
-5. Semántica de borrado final, protección frente a reconstrucción desde respaldos y conservación mínima de auditoría.
+- Inventario operativo, retención de jobs, datos compartidos, excepciones legales y respaldos/restauración.
+- Reconciliación de commits inciertos y trabajos bloqueados; disponibilidad transaccional y TLS productivos.
+- 28 escenarios conjuntos Android–Backend NOT_RUN. No aprobar Gate SDD-1 ni habilitar producción.
 
 ## Límites de aprobación
-La instrucción del líder aprueba trabajo local, pero el flujo SDD exige revisar el contrato con Ame antes de implementar las rutas. La Constitución y AGENTS heredados aún indican una fase documental histórica; registrar el cambio de alcance autorizado sin auto-ratificarlos.
+[PR #7](https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/pull/7), head `b1edfca0a27081f17edb01943d9dbeb9d7c00b9b`, merge `071b9484e50fcc227c2f91c346754c711d8c121e` (2026-11-27); [CI #66](https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/actions/runs/45947187300) SUCCESS; 170/170 pruebas locales Release (2 arquitectura, 9 contrato, 95 integración, 26 seguridad, 38 unitarias), según `evidencia-final-correcciones-pr7.md`. No sumar regresiones repetidas.
+La arquitectura G3 y equivalencia de gates fueron ratificadas en `ratificacion-coordinacion-2026-11-26.md`; ello no equivale a aprobar todos los gates.

@@ -1,13 +1,13 @@
 # BACKEND-DELETE-001 — Plan técnico SDD
 
-**Decisión:** `en_revision` · **Ejecución:** `no_iniciado` · **Verificación:** `no_ejecutada` · No autoriza commit/push/PR/despliegue.
+**Corte vigente (2026-12-01):** código integrado en `main` mediante PR #7; verificación local sintética y CI satisfactorias. Aceptación integral y producción NO-GO; 28 escenarios Android–Backend NOT_RUN. El worker está deshabilitado por defecto y su registro se restringe a Testing. El estado efectivo de Azure/Atlas no ha sido comprobado.
 
-## Arquitectura prevista
+## Arquitectura y flujo de referencia
 - `Rutitas.Domain`: transición de estado y fechas UTC invariantes; historial mínimo sin credenciales.
 - `Rutitas.Application`: `RequestDeletion`, `GetDeletionStatus`, `ReauthenticateForCancellation`, `CancelDeletion`, `ProcessDueDeletions`, políticas de retención y autorización.
 - `Rutitas.Infrastructure`: operaciones MongoDB condicionales por `userId`, `status`, `version`; registro persistente de job y pasos de borrado recuperables, repositorios dedicados; índices necesarios sin TTL como único ejecutor.
 - `Rutitas.Api`: contrato `/api/v1`; middleware/política para denegar JWT normales de cuentas suspendidas; autorización con esquema/alcance de recuperación separado; `TimeProvider` inyectado.
-- Worker local hospedado en el mismo proceso .NET (`BackgroundService`) solo cuando esté aprobado el diseño; reconciliación al inicio, periodicidad configurable, cancelación cooperativa, reintentos acotados.
+- Worker local hospedado en el mismo proceso .NET (`BackgroundService`) solo con habilitación explícita y en Testing; reconciliación al inicio, periodicidad configurable, cancelación cooperativa, reintentos acotados.
 
 ## Flujo técnico
 1. Con JWT normal activo, establecer `pending_deletion`, `requestedAtUtc`, `deleteAfterUtc = requestedAtUtc + 7 días`, versión y operación persistente de forma condicional; responder resultado acordado.
@@ -28,5 +28,5 @@
 | MongoDB temporalmente caído | Error explícito, no respuesta de éxito, reintento limitado y sin pérdida de solicitud confirmada |
 | Excepciones legales y backups | Validación con responsables, política de retención y de restauración |
 
-## Gates
-A. Revisar especificación con liderazgo/privacidad y acordar contrato con Ame. B. Confirmar inventario de datos y decisiones de seguridad. C. Implementar exclusivamente local con datos sintéticos, sin alterar contratos existentes. D. Ejecutar unitarias, contrato, integración Testcontainers, seguridad y concurrencia. E. Documentar evidencias y riesgos; **no** commit/push/PR/merge/despliegue sin autorización separada.
+## Gates y avance
+Arquitectura G3 y equivalencia A–E/G0–G5 ratificadas; código integrado y pruebas locales ejecutadas. Pendientes: aceptación conjunta, retención, respaldos, recuperación de resultados inciertos, infraestructura y producción. Ver `ratificacion-coordinacion-2026-11-26.md` y `docs/BACKEND_DELETE_001.md`.
