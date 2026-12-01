@@ -312,7 +312,8 @@ public sealed partial class MapsMockHttpTests
 
         using var searchJson = await Read(search);
 
-        AssertFields(searchJson.RootElement, "items");
+        AssertFields(searchJson.RootElement, "provider", "items");
+        Assert.Equal("mock", searchJson.RootElement.GetProperty("provider").GetString());
 
         var places = searchJson.RootElement
             .GetProperty("items");
@@ -384,7 +385,10 @@ public sealed partial class MapsMockHttpTests
             configured.WithWebHostBuilder(builder =>
             {
                 builder.ConfigureLogging(logging =>
-                    logging.AddProvider(capture));
+                {
+                    logging.AddFilter("Microsoft.AspNetCore", LogLevel.Information);
+                    logging.AddProvider(capture);
+                });
             });
 
         using var client = CreateClient(host);
@@ -410,6 +414,11 @@ public sealed partial class MapsMockHttpTests
             Prefix + "reverse-geocode?latitude=20.1234567&longitude=-99.7654321");
 
         await AssertProblem(third, 404);
+
+        using var fourth = await PostDirections(client,
+            ValidDirections.Replace("20.02", "20.1234567")
+                .Replace("-99.02", "-99.7654321"));
+        Assert.Equal(HttpStatusCode.OK, fourth.StatusCode);
 
         Assert.NotEmpty(capture.Messages);
 

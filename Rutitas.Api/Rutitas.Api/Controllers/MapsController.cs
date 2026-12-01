@@ -55,7 +55,7 @@ public sealed class MapsController : ControllerBase
             MapsOutputValidator.ValidateSearch(
                 result, query);
 
-            return Ok(new { items = result });
+            return Ok(new { provider = "mock", items = result });
         });
 
     [HttpGet("geocode")]
@@ -194,9 +194,9 @@ public sealed class MapsController : ControllerBase
         {
             return Failure(400);
         }
-        catch (BadHttpRequestException)
+        catch (BadHttpRequestException ex)
         {
-            return Failure(400);
+            return Failure(ex.StatusCode == 413 ? 413 : 400);
         }
         catch (MapsProviderException)
         {
@@ -220,6 +220,7 @@ public sealed class MapsController : ControllerBase
                 400 => "Invalid maps request.",
                 403 => "Forbidden.",
                 404 => "Maps result not found.",
+                413 => "Maps request body too large.",
                 429 => "Too many requests.",
                 502 => "Invalid maps provider response.",
                 503 => "Maps unavailable.",

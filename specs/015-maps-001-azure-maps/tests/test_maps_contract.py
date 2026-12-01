@@ -150,5 +150,43 @@ class MapsContractTests(unittest.TestCase):
                     )
 
 
+class MapsMockReviewContractTests(unittest.TestCase):
+    def setUp(self):
+        root = CONTRACT.parent.parent
+        path = root / "contracts" / "openapi-maps-001-mock.yaml"
+        self.mock = yaml.safe_load(path.read_text(encoding="utf-8"))
+        self.assertEqual(path.read_bytes(), (root / "handoff-mock" / path.name).read_bytes())
+        import json
+        self.examples = json.loads((root / "handoff-mock" / "examples.json").read_text(encoding="utf-8"))
+
+    def validator(self, schema):
+        return Draft202012Validator({"$schema": "https://json-schema.org/draft/2020-12/schema",
+            "components": self.mock["components"], **schema})
+
+    def test_mock_contract_structure_and_examples(self):
+        validate(self.mock)
+        for example, path, method in [("search", "/maps/search", "get"),
+                ("searchEmpty", "/maps/search", "get"), ("geocode", "/maps/geocode", "get"),
+                ("reverseGeocode", "/maps/reverse-geocode", "get"), ("directions", "/maps/directions", "post")]:
+            schema = self.mock["paths"][path][method]["responses"]["200"]["content"]["application/json"]["schema"]
+            self.validator(schema).validate(self.examples[example]["response"])
+
+    def test_empty_search_requires_mock_provider(self):
+        schema = self.mock["paths"]["/maps/search"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+        v = self.validator(schema)
+        self.assertTrue(v.is_valid({"provider": "mock", "items": []}))
+        self.assertFalse(v.is_valid({"items": []}))
+        self.assertFalse(v.is_valid({"provider": "azure-maps", "items": []}))
+
+    def test_place_requires_mock_discriminator(self):
+        v = self.validator({"$ref": "#/components/schemas/Place"})
+        place = dict(self.examples["geocode"]["response"])
+        self.assertTrue(v.is_valid(place))
+        place.pop("resultType")
+        self.assertFalse(v.is_valid(place))
+        place["resultType"] = "real"
+        self.assertFalse(v.is_valid(place))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

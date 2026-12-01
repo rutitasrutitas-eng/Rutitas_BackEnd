@@ -189,6 +189,8 @@ public sealed partial class MapsMockHttpTests
 
         using var document = await Read(response);
 
+        Assert.Equal("mock", document.RootElement.GetProperty("provider").GetString());
+
         var items = document.RootElement.GetProperty("items");
 
         Assert.Equal(2, items.GetArrayLength());
@@ -214,6 +216,7 @@ public sealed partial class MapsMockHttpTests
 
         using var document = await Read(response);
 
+        Assert.Equal("mock", document.RootElement.GetProperty("provider").GetString());
         Assert.Equal(
             0,
             document.RootElement.GetProperty("items").GetArrayLength());

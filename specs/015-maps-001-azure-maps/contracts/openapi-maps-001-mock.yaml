@@ -45,13 +45,15 @@ paths:
           schema: { type: number, minimum: -180, maximum: 180 }
       responses:
         '200':
-          description: Resultados normalizados.
+          description: Resultados simulados, incluso cuando items está vacío.
           content:
             application/json:
               schema:
                 type: object
-                required: [items]
+                additionalProperties: false
+                required: [provider, items]
                 properties:
+                  provider: { type: string, const: mock }
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/Place' }
@@ -122,7 +124,8 @@ paths:
     post:
       tags: [Maps]
       operationId: calculateDirections
-      summary: Calcular recorrido entre origen y destino.
+      summary: Calcular recorrido simulado entre origen y destino.
+      description: JSON hasta 16384 bytes; el transporte puede rechazar antes del lector de aplicación.
       requestBody:
         required: true
         content:
@@ -130,10 +133,12 @@ paths:
             schema: { $ref: '#/components/schemas/DirectionsRequest' }
       responses:
         '200':
-          description: Recorrido calculado.
+          description: Recorrido simulado.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DirectionsResponse' }
+        '413':
+          description: Cuerpo superior al límite de recepción; el host puede devolver su propio formato.
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -159,14 +164,14 @@ components:
     Place:
       type: object
       additionalProperties: false
-      required: [label, position]
+      required: [providerId, label, position, countryCode, resultType]
       properties:
-        providerId: { type: [string, 'null'] }
-        label: { type: string }
+        providerId: { type: string, pattern: '^mock-' }
+        label: { type: string, pattern: '^MOCK - ' }
         formattedAddress: { type: [string, 'null'] }
         position: { $ref: '#/components/schemas/Coordinate' }
-        countryCode: { type: [string, 'null'], pattern: '^[A-Z]{2}$' }
-        resultType: { type: [string, 'null'] }
+        countryCode: { type: string, const: MX }
+        resultType: { type: string, const: mock }
     DirectionsRequest:
       type: object
       additionalProperties: false
