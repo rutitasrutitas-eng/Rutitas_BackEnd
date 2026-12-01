@@ -54,7 +54,8 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
         string DepartureLocalTime, DateTimeOffset Departure, int Capacity, int Duration, int Wait,
         PublicationMoney Price, PublicationLocation Origin, PublicationLocation Destination,
         PublicationPickupPoint[] Pickups, IsolatedTripVehicle Vehicle, string DriverPublicId, string DriverName,
-        long Version = 1, long ConditionsVersion = 1, int Occupied = 0, string Status = "SCHEDULED");
+        long Version = 1, long ConditionsVersion = 1, int Occupied = 0, string Status = "SCHEDULED", string? Replaces = null, string? Replacement = null,
+        DateTimeOffset? PreparedAt = null, DateTimeOffset? CancelledAt = null, string? CancelReason = null);
     private static TripInput Parse(byte[] body)
     {
         using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 8 });
@@ -86,7 +87,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
     private static TripRow Decode(BsonDocument row)
     {
         var t=JsonSerializer.Deserialize<TripRow>(row["payload"].AsString, JsonOptions) ?? throw new InvalidOperationException("Invalid trip.");
-        if(t.Id!=row["_id"].AsString || t.Owner!=row["owner"].AsString || t.VehicleId!=row["vehicleId"].AsString || t.Publication!=row["publication"].AsString || t.Departure.ToUnixTimeSeconds()!=row["departure"].ToInt64() || t.Status!="SCHEDULED" || !TripScheduleRules.ValidLimits(t.Capacity,t.Occupied,t.Vehicle.EnabledPassengerSeats,t.Price.AmountMinor,t.Duration,t.Wait)) throw new InvalidOperationException("Inconsistent synthetic trip.");
+        if(t.Id!=row["_id"].AsString || t.Owner!=row["owner"].AsString || t.VehicleId!=row["vehicleId"].AsString || t.Publication!=row["publication"].AsString || t.Departure.ToUnixTimeSeconds()!=row["departure"].ToInt64() || t.Status is not ("SCHEDULED" or "PREPARED" or "DISCARDED" or "CANCELLED" or "COMPLETED") || (t.Status=="PREPARED" && (t.Replaces is null || t.PreparedAt is null || t.Occupied!=0)) || !TripScheduleRules.ValidLimits(t.Capacity,t.Occupied,t.Vehicle.EnabledPassengerSeats,t.Price.AmountMinor,t.Duration,t.Wait)) throw new InvalidOperationException("Inconsistent synthetic trip.");
         return t;
     }
     private static TripWindow Window(TripRow t) => new(t.Owner,t.VehicleId,t.Departure,t.Duration);
@@ -94,7 +95,10 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
     {
         var reason = TripScheduleRules.Evaluate(Enum.Parse<CandidateTripState>(t.Status,true), new(t.Capacity,t.Occupied),t.Departure,clock.GetUtcNow(),policy.IsActive(t.Owner) && tripAuthority.Vehicle(t.Owner,t.VehicleId) is not null,true);
         var reasonCode = reason switch { CandidateBookingReason.None => "NONE", CandidateBookingReason.NoSeats => "NO_SEATS", CandidateBookingReason.BookingClosed => "BOOKING_CLOSED", CandidateBookingReason.OutsideHorizon => "OUTSIDE_HORIZON", CandidateBookingReason.HistoricalCapacityUnresolved => "HISTORICAL_CAPACITY_UNRESOLVED", CandidateBookingReason.NotEligible => "NOT_ELIGIBLE", _ => reason.ToString().ToUpperInvariant() };
-        return new { tripInstanceId=t.Id,publishedRouteId=t.Publication,serviceDate=t.ServiceDate,departureAtUtc=t.Departure.UtcDateTime,timeZoneId=TripScheduleRules.PilotZone,capacity=t.Capacity,availableSeats=t.Capacity-t.Occupied,status=t.Status,bookingEnabled=reason==CandidateBookingReason.None,version=t.Version,departureLocalTime=t.DepartureLocalTime,operationalDurationMinutes=t.Duration,waitMinutes=t.Wait,pricePerSeat=t.Price,occupiedSeats=t.Occupied,conditionsVersion=t.ConditionsVersion,origin=t.Origin,destination=t.Destination,pickupPoints=t.Pickups,driver=new { driverPublicId=t.DriverPublicId,displayName=t.DriverName },vehicle=t.Vehicle,bookingDisabledReason=reasonCode,projection=t.Owner==actor?"OWNER":"VISIBLE" };
+        var result = new { tripInstanceId=t.Id,publishedRouteId=t.Publication,serviceDate=t.ServiceDate,departureAtUtc=t.Departure.UtcDateTime,timeZoneId=TripScheduleRules.PilotZone,capacity=t.Capacity,availableSeats=t.Capacity-t.Occupied,status=t.Status,bookingEnabled=reason==CandidateBookingReason.None,version=t.Version,departureLocalTime=t.DepartureLocalTime,operationalDurationMinutes=t.Duration,waitMinutes=t.Wait,pricePerSeat=t.Price,occupiedSeats=t.Occupied,conditionsVersion=t.ConditionsVersion,origin=t.Origin,destination=t.Destination,pickupPoints=t.Pickups,driver=new { driverPublicId=t.DriverPublicId,displayName=t.DriverName },vehicle=t.Vehicle,bookingDisabledReason=reasonCode,projection=t.Owner==actor?"OWNER":"VISIBLE" };
+        if(t.Owner!=actor || t.Replaces is null) return result;
+        var fields=JsonSerializer.SerializeToElement(result,JsonOptions).EnumerateObject().ToDictionary(p=>p.Name,p=>(object)p.Value);
+        fields["replacesTripInstanceId"]=t.Replaces; return fields;
     }
     private async Task<PublishedRoute> Publication(string actor,string id,IClientSessionHandle? session,CancellationToken ct)
     {
@@ -104,11 +108,13 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
     }
     private async Task<object> CreateTrip(string actor,string resource,TripInput input,IClientSessionHandle session,CancellationToken ct)
     {
-        // Guards must already exist for the finite synthetic identities. No upsert or global failpoint.
-        foreach (var id in new[] { "driver:"+actor,"vehicle:"+input.VehicleId }.OrderBy(x=>x,StringComparer.Ordinal))
+        await LockGuards(session,actor,[input.VehicleId],ct);
+        TripRow? original=null;
+        if(input.Mode=="PREPARED")
         {
-            var guard=await Guards.UpdateOneAsync(session,new BsonDocument("_id",id),new BsonDocument("$inc",new BsonDocument("revision",1L)),cancellationToken:ct);
-            if (guard.MatchedCount!=1) throw new PublicationRuleException("VEHICLE_NOT_ELIGIBLE",409);
+            original=await OwnedTrip(actor,input.ReplacesTripInstanceId!,session,ct);
+            if(original.Publication!=resource || original.Status!="SCHEDULED" || original.Departure<=clock.GetUtcNow()) throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE",409);
+            await RequireNoOpenReplacement(original,session,ct);
         }
         var pub=await Publication(actor,resource,session,ct);
         if(pub.OwnerId!=actor || pub.Status!="PUBLISHED" || !await authority.CanWriteAsync(actor,pub,ct)) throw new PublicationRuleException("NOT_FOUND",404);
@@ -121,18 +127,153 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
         var pickups=pub.PickupPoints.Where(p=>input.PickupPointIds.Contains(p.PickupPointId)).OrderBy(p=>p.Order).ToArray();
         if(pickups.Length!=input.PickupPointIds.Length) throw new PublicationRuleException("INVALID_REQUEST",400);
         var driver=tripAuthority.Driver(actor);
-        var trip=new TripRow(Guid.NewGuid().ToString("N"),resource,actor,input.VehicleId,input.ServiceDate,input.DepartureLocalTime,departure,input.Capacity,input.OperationalDurationMinutes,input.WaitMinutes,input.PricePerSeat,pub.Origin,pub.Destination,pickups,vehicle,driver.Id,driver.Name);
+        var trip=new TripRow(Guid.NewGuid().ToString("N"),resource,actor,input.VehicleId,input.ServiceDate,input.DepartureLocalTime,departure,input.Capacity,input.OperationalDurationMinutes,input.WaitMinutes,input.PricePerSeat,pub.Origin,pub.Destination,pickups,vehicle,driver.Id,driver.Name,Status:input.Mode,Replaces:original?.Id,PreparedAt:original is null?null:clock.GetUtcNow());
         var filter=new BsonDocument("$or",new BsonArray{new BsonDocument("owner",actor),new BsonDocument("vehicleId",input.VehicleId),new BsonDocument("publication",resource)});
         var rows=await Trips.Find(session,filter).Limit(1001).ToListAsync(ct);
         if(rows.Count>1000) throw new InvalidOperationException("Bounded synthetic snapshot exceeded.");
         foreach(var row in rows.Select(Decode))
         {
             if(row.Publication==resource && row.Departure==departure) throw new PublicationRuleException("DUPLICATE_TRIP_OCCURRENCE",409);
-            if(row.Status=="SCHEDULED" && TripScheduleRules.Incompatible(Window(row),Window(trip))) throw new PublicationRuleException(row.Owner==actor?"DRIVER_SCHEDULE_CONFLICT":"VEHICLE_SCHEDULE_CONFLICT",409);
+            if(row.Id!=original?.Id && row.Status=="SCHEDULED" && TripScheduleRules.Incompatible(Window(row),Window(trip))) throw new PublicationRuleException(row.Owner==actor?"DRIVER_SCHEDULE_CONFLICT":"VEHICLE_SCHEDULE_CONFLICT",409);
         }
-        await Trips.InsertOneAsync(session,new BsonDocument { {"_id",trip.Id},{"owner",actor},{"vehicleId",trip.VehicleId},{"publication",resource},{"departure",departure.ToUnixTimeSeconds()},{"payload",JsonSerializer.Serialize(trip,JsonOptions)} },cancellationToken:ct);
+        await Trips.InsertOneAsync(session,Encode(trip),cancellationToken:ct);
         return View(trip,actor);
     }
+    private const long MaxVersion=9007199254740991L;
+    private static BsonDocument Encode(TripRow t)=>new(){{"_id",t.Id},{"owner",t.Owner},{"vehicleId",t.VehicleId},{"publication",t.Publication},{"departure",t.Departure.ToUnixTimeSeconds()},{"payload",JsonSerializer.Serialize(t,JsonOptions)}};
+    private async Task LockGuards(IClientSessionHandle session,string actor,IEnumerable<string> vehicles,CancellationToken ct)
+    {
+        foreach(var id in vehicles.Select(x=>"vehicle:"+x).Append("driver:"+actor).Distinct().OrderBy(x=>x,StringComparer.Ordinal))
+        {
+            var guard=await Guards.UpdateOneAsync(session,new BsonDocument("_id",id),new BsonDocument("$inc",new BsonDocument("revision",1L)),cancellationToken:ct);
+            if(guard.MatchedCount!=1) throw new PublicationRuleException("VEHICLE_NOT_ELIGIBLE",409);
+        }
+    }
+    private async Task<TripRow> OwnedTrip(string actor,string id,IClientSessionHandle session,CancellationToken ct)
+    {
+        var row=await Trips.Find(session,new BsonDocument{{"_id",id},{"owner",actor}}).FirstOrDefaultAsync(ct)??throw new PublicationRuleException("NOT_FOUND",404);
+        return Decode(row);
+    }
+    private async Task RequireNoOpenReplacement(TripRow t,IClientSessionHandle session,CancellationToken ct)
+    {
+        var rows=await Trips.Find(session,new BsonDocument("owner",t.Owner)).Limit(1001).ToListAsync(ct);
+        if(rows.Count>1000) throw new InvalidOperationException("Bounded synthetic snapshot exceeded.");
+        if(rows.Select(Decode).Any(x=>x.Replaces==t.Id && x.Status=="PREPARED")) throw new PublicationRuleException("REPLACEMENT_ALREADY_OPEN",409);
+    }
+    private async Task CheckSchedule(TripRow t,IClientSessionHandle session,CancellationToken ct,string? except=null)
+    {
+        var rows=await Trips.Find(session,new BsonDocument("$or",new BsonArray{new BsonDocument("owner",t.Owner),new BsonDocument("vehicleId",t.VehicleId),new BsonDocument("publication",t.Publication)})).Limit(1001).ToListAsync(ct);
+        if(rows.Count>1000) throw new InvalidOperationException("Bounded synthetic snapshot exceeded.");
+        foreach(var row in rows.Select(Decode).Where(x=>x.Id!=t.Id))
+        {
+            if(row.Publication==t.Publication && row.Departure==t.Departure) throw new PublicationRuleException("DUPLICATE_TRIP_OCCURRENCE",409);
+            if(row.Id!=except && row.Status=="SCHEDULED" && TripScheduleRules.Incompatible(Window(row),Window(t))) throw new PublicationRuleException(row.Owner==t.Owner?"DRIVER_SCHEDULE_CONFLICT":"VEHICLE_SCHEDULE_CONFLICT",409);
+        }
+    }
+    private async Task Replace(TripRow old,TripRow changed,IClientSessionHandle session,CancellationToken ct)
+    {
+        var filter=new BsonDocument{{"_id",old.Id},{"owner",old.Owner},{"payload",JsonSerializer.Serialize(old,JsonOptions)}};
+        // The stored payload is serialized by this same adapter. A mismatch must abort the transaction.
+        var result=await Trips.ReplaceOneAsync(session,filter,Encode(changed),cancellationToken:ct);
+        if(!result.IsAcknowledged || result.MatchedCount!=1) throw new InvalidOperationException("Trip CAS failed.");
+    }
+    private sealed record ChangeInput(long ExpectedVersion,string Command,JsonElement Fields,string? Reason,string? Replacement);
+    private static ChangeInput ParseChange(string operation,byte[] body)
+    {
+        using var doc=JsonDocument.Parse(body,new JsonDocumentOptions{MaxDepth=8});
+        var root=doc.RootElement;
+        if(root.ValueKind!=JsonValueKind.Object) throw new ArgumentException();
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var x in root.EnumerateObject()) if(!seen.Add(x.Name)||x.Value.ValueKind==JsonValueKind.Null) throw new ArgumentException();
+        if(!root.TryGetProperty("expectedVersion",out var v)||v.ValueKind!=JsonValueKind.Number||!v.TryGetInt64(out long version)||version<1||version>MaxVersion) throw new ArgumentException();
+        if(operation=="CANCEL_TRIP")
+        {
+            if(seen.Any(x=>x is not ("expectedVersion" or "reasonCode" or "replacementTripInstanceId"))||!root.TryGetProperty("reasonCode",out var r)||r.ValueKind!=JsonValueKind.String) throw new ArgumentException();
+            var reason=r.GetString(); var replacement=root.TryGetProperty("replacementTripInstanceId",out var repl)?repl.GetString():null;
+            if(reason is not ("DRIVER_UNAVAILABLE" or "VEHICLE_UNAVAILABLE" or "RESCHEDULE" or "OTHER") || (reason=="RESCHEDULE")!=seen.Contains("replacementTripInstanceId") || (replacement is not null&&!TripScheduleRules.ValidId(replacement))) throw new ArgumentException();
+            return new(version,"CANCEL",root.Clone(),reason,replacement);
+        }
+        if(!root.TryGetProperty("command",out var cmd)||cmd.ValueKind!=JsonValueKind.String) throw new ArgumentException();
+        var command=cmd.GetString();
+        if(command is "ACTIVATE" or "DISCARD") { if(seen.Count!=2) throw new ArgumentException(); }
+        else if(command=="EDIT")
+        {
+            if(seen.Count<3||seen.Any(x=>x is not ("expectedVersion" or "command" or "serviceDate" or "departureLocalTime" or "capacity" or "operationalDurationMinutes" or "waitMinutes" or "pricePerSeat" or "vehicleId" or "pickupPointIds"))) throw new ArgumentException();
+        }
+        else throw new ArgumentException();
+        return new(version,command!,root.Clone(),null,null);
+    }
+    private TripInput EditInput(TripRow t,JsonElement patch)
+    {
+        var fields=new Dictionary<string,object>{["serviceDate"]=t.ServiceDate,["departureLocalTime"]=t.DepartureLocalTime,["capacity"]=t.Capacity,["operationalDurationMinutes"]=t.Duration,["waitMinutes"]=t.Wait,["pricePerSeat"]=t.Price,["vehicleId"]=t.VehicleId,["pickupPointIds"]=t.Pickups.Select(x=>x.PickupPointId).ToArray(),["mode"]="SCHEDULED"};
+        foreach(var p in patch.EnumerateObject()) if(p.Name is not ("expectedVersion" or "command")) fields[p.Name]=p.Value;
+        try { return Parse(JsonSerializer.SerializeToUtf8Bytes(fields,JsonOptions)); }
+        catch(Exception ex) when(ex is ArgumentException or InvalidOperationException or JsonException) { throw new PublicationRuleException("INVALID_REQUEST",400); }
+    }
+    private async Task<TripRow> Revalidate(TripRow t,TripInput input,IClientSessionHandle s,CancellationToken ct)
+    {
+        var pub=await Publication(t.Owner,t.Publication,s,ct);
+        if(pub.Status!="PUBLISHED"||pub.OwnerId!=t.Owner||!await authority.CanWriteAsync(t.Owner,pub,ct)) throw new PublicationRuleException("NOT_FOUND",404);
+        var vehicle=tripAuthority.Vehicle(t.Owner,input.VehicleId);
+        if(vehicle is null||!TripScheduleRules.ValidLimits(input.Capacity,t.Occupied,vehicle.EnabledPassengerSeats,input.PricePerSeat.AmountMinor,input.OperationalDurationMinutes,input.WaitMinutes)) throw new PublicationRuleException("VEHICLE_NOT_ELIGIBLE",409);
+        var departure=TripScheduleRules.ResolveDeparture(input.ServiceDate,input.DepartureLocalTime,TripScheduleRules.PilotZone);
+        var now=clock.GetUtcNow(); if(departure<=now.AddMinutes(10)||departure>now.AddDays(30)) throw new PublicationRuleException("TIME_INVALID",400);
+        var day=DateOnly.ParseExact(input.ServiceDate,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture).DayOfWeek.ToString()[..3].ToUpperInvariant();
+        if(pub.Recurring&&!pub.Days.Contains(day)) throw new PublicationRuleException("TIME_INVALID",400);
+        var pickups=pub.PickupPoints.Where(p=>input.PickupPointIds.Contains(p.PickupPointId)).OrderBy(p=>p.Order).ToArray();
+        if(pickups.Length!=input.PickupPointIds.Length) throw new PublicationRuleException("INVALID_REQUEST",400);
+        return t with{ServiceDate=input.ServiceDate,DepartureLocalTime=input.DepartureLocalTime,Departure=departure,VehicleId=input.VehicleId,Vehicle=vehicle,Capacity=input.Capacity,Duration=input.OperationalDurationMinutes,Wait=input.WaitMinutes,Price=input.PricePerSeat,Pickups=pickups};
+    }
+    private async Task<object> ChangeTrip(string actor,string resource,ChangeInput input,IClientSessionHandle s,CancellationToken ct)
+    {
+        var current=await OwnedTrip(actor,resource,s,ct);
+        if(current.Version!=input.ExpectedVersion) throw new PublicationRuleException("VERSION_CONFLICT",409);
+        if(current.Version>=MaxVersion||current.ConditionsVersion>=MaxVersion) throw new PublicationRuleException("VERSION_CONFLICT",409);
+        // This increment does not yet have the booking store: never pretend occupied seats were cancelled.
+        if(current.Occupied!=0) throw new PublicationRuleException("TRIP_HAS_ACTIVE_BOOKINGS",409);
+        TripInput? edit=input.Command=="EDIT"?EditInput(current,input.Fields):null;
+        var vehicles=new List<string>{current.VehicleId}; if(edit is not null) vehicles.Add(edit.VehicleId);
+        TripRow? linked=null;
+        if(input.Command=="CANCEL"&&input.Reason=="RESCHEDULE") { linked=await OwnedTrip(actor,input.Replacement!,s,ct);vehicles.Add(linked.VehicleId); }
+        if(input.Command=="ACTIVATE"&&current.Replaces is not null) { linked=await OwnedTrip(actor,current.Replaces,s,ct);vehicles.Add(linked.VehicleId); }
+        await LockGuards(s,actor,vehicles,ct);
+        var now=clock.GetUtcNow();
+        TripRow changed;
+        switch(input.Command)
+        {
+            case "EDIT":
+                if(current.Status!="SCHEDULED"||current.Departure<=now) throw new PublicationRuleException("CANCELLATION_NOT_ALLOWED",409);
+                await RequireNoOpenReplacement(current,s,ct);
+                changed=await Revalidate(current,edit!,s,ct);await CheckSchedule(changed,s,ct);
+                // Effective change only; preserve accepted version on no-op.
+                if(JsonSerializer.Serialize(current,JsonOptions)==JsonSerializer.Serialize(changed,JsonOptions)) return View(current,actor);
+                changed=changed with{Version=current.Version+1,ConditionsVersion=current.ConditionsVersion+1};break;
+            case "CANCEL":
+                if(current.Status!="SCHEDULED"||current.Departure<=now) throw new PublicationRuleException("CANCELLATION_NOT_ALLOWED",409);
+                if(linked is not null)
+                {
+                    if(linked.Status!="PREPARED"||linked.Replaces!=current.Id||linked.Publication!=current.Publication||linked.PreparedAt is null||now>=linked.PreparedAt.Value.AddDays(1)||linked.Departure<=now.AddMinutes(10)) throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE",409);
+                    var proposed=await Revalidate(linked,EditInput(linked,JsonSerializer.SerializeToElement(new{})),s,ct);await CheckSchedule(proposed,s,ct,current.Id);
+                }
+                else await RequireNoOpenReplacement(current,s,ct);
+                changed=current with{Status="CANCELLED",Version=current.Version+1,CancelledAt=now,CancelReason=input.Reason,Replacement=linked?.Id};
+                await Replace(current,changed,s,ct);
+                return new{tripInstanceId=changed.Id,status=changed.Status,version=changed.Version,cancelledAtUtc=now.UtcDateTime,reasonCode=input.Reason,cancelledBookings=0,eventsRecorded=0};
+            case "ACTIVATE":
+                if(current.Status!="PREPARED"||linked is null||linked.Status!="CANCELLED"||linked.Replacement!=current.Id||linked.CancelReason!="RESCHEDULE"||linked.Publication!=current.Publication||current.PreparedAt is null||now>=current.PreparedAt.Value.AddDays(1)) throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE",409);
+                changed=await Revalidate(current,EditInput(current,JsonSerializer.SerializeToElement(new{})),s,ct);await CheckSchedule(changed,s,ct);
+                changed=changed with{Status="SCHEDULED",Version=current.Version+1,ConditionsVersion=current.ConditionsVersion+1};break;
+            case "DISCARD":
+                if(current.Status!="PREPARED") throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE",409);
+                changed=current with{Status="DISCARDED",Version=current.Version+1};break;
+            default: throw new PublicationRuleException("INVALID_REQUEST",400);
+        }
+        await Replace(current,changed,s,ct);return View(changed,actor);
+    }
+    [HttpPatch("api/v1/trips/{tripInstanceId}")]
+    public Task<IActionResult> Update(string tripInstanceId,CancellationToken ct)=>Mutate("UPDATE_TRIP",tripInstanceId,ct);
+    [HttpPost("api/v1/trips/{tripInstanceId}/cancel")]
+    public Task<IActionResult> Cancel(string tripInstanceId,CancellationToken ct)=>Mutate("CANCEL_TRIP",tripInstanceId,ct);
     [HttpGet("api/v1/published-routes/{publishedRouteId}/trips")]
     public Task<IActionResult> List(string publishedRouteId,[FromQuery(Name="from")] string? from,[FromQuery(Name="to")] string? to,int page=1,int pageSize=20,CancellationToken ct=default) => Read(async actor=>
     {
@@ -190,7 +331,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
         if (!Request.Headers.TryGetValue("Idempotency-Key", out var keys) || keys.Count != 1 || keys[0] is not { Length: >= 32 and <= 2048 } credential)
             return Error(400, "INVALID_IDEMPOTENCY_KEY");
         if (Request.ContentLength > 65536) return Error(400, "LIMIT_EXCEEDED");
-        byte[] body; TripInput input; CommandBinding binding;
+        byte[] body; TripInput? input=null; ChangeInput? change=null; CommandBinding binding;
         try
         {
             using var bytes = new MemoryStream(); var buffer = new byte[4096];
@@ -202,8 +343,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
             }
             body = bytes.ToArray();
             _ = StrictUtf8.GetString(body);
-            input = Parse(body);
-            if (input.Mode == "PREPARED") return Error(503,"TEMPORARILY_UNAVAILABLE");
+            if(operation=="CREATE_TRIP") input=Parse(body); else change=ParseChange(operation,body);
             binding = new(actor, "testing", operation, resource, CandidateCommandFingerprint.Compute(operation, resource, body));
             if (!CandidateKeyRules.ValidBinding(binding)) return Error(400, "INVALID_REQUEST");
         }
@@ -214,6 +354,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
             // Construct guarded store before using any collection. Scope is local and disposable.
             _ = Store();
             var denied = CheckAccess(binding); if (denied is not null) return denied;
+            if(input?.ReplacesTripInstanceId is { } originalId && await Trips.Find(new BsonDocument{{"_id",originalId},{"owner",actor}}).FirstOrDefaultAsync(ct) is null) return Error(404,"NOT_FOUND");
             var initial = CandidateKeyRules.Evaluate(credential, binding, clock.GetUtcNow(), policy.ResolveKey, new(EvidenceState.Missing));
             if (initial == KeyDecision.Invalid) return Error(400, "INVALID_IDEMPOTENCY_KEY");
             if (initial == KeyDecision.BindingMismatch) return Error(409, "IDEMPOTENCY_KEY_REUSED");
@@ -243,8 +384,8 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
                 Outcome value;
                 try
                 {
-                    var view = await CreateTrip(actor,resource!,input,s,token);
-                    value = new(201,JsonSerializer.Serialize(view,JsonOptions),null);
+                    var view = input is not null ? await CreateTrip(actor,resource!,input,s,token) : await ChangeTrip(actor,resource!,change!,s,token);
+                    value = new(input is not null?201:200,JsonSerializer.Serialize(view,JsonOptions),null);
                 }
                 catch (PublicationRuleException ex) when (ex.Status is 400 or 409)
                 { value = new(ex.Status, null, ex.Code); }
