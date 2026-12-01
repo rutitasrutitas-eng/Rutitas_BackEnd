@@ -90,3 +90,14 @@ Evidencia local C08-03/04: 16/16 PASS; 8 casos nuevos; C08-04.trx SHA256: C05D2A
 Evidencia local C08-01 a C08-05: 86/86 PASS, 10 nuevos escenarios.
 - C08-05-Unit.trx: 60/60 PASS; SHA256: 01A99B1BE5EC5ABCBACE75F5E88574E2A83CCEF64205ADFB2E1A04126B9EF6E1
 - C08-05-Integration.trx: 26/26 PASS; SHA256: F53DFBD855363D5AF4D04B750DC872BED00E14DC1775E91D5357D3E9687AE6DA
+
+
+## C08-06 - Frontera experimental de admision y recuperacion
+
+- Verifica firma, binding derivado de datos de autoridad sinteticos y huella del cuerpo real; busca evidencia por digest, comprueba metadatos y reconstruye credencial original antes de reclamar. No acepta metadata de admision del cliente.
+- Reutiliza CAS ISSUED a UNRESOLVED. Replays solo devuelven referencia sintetica, con autorizacion actual inyectada y firma valida; nunca reclaman de nuevo. Ausencia, corrupcion, clave revocada o vencimiento de admision no autorizan una nueva ejecucion.
+- Ocho nuevos escenarios y correccion xUnit2010 sin imprimir credenciales. No sustituye validacion estricta de DTO, JWT real, autoridad atomica, revocacion concurrente, integracion de negocio ni reconciliacion de commits ambiguos. Sin emisor HTTP ni registro DI. REC/DELTA/BYRON oficiales NOT_RUN; Gate SDD-1 NO APROBADO.
+
+Evidencia local C08-01 a C08-06: 94/94 PASS, 8 nuevos escenarios.
+- C08-06-Unit.trx: 60/60 PASS; SHA256: 67727B4CC4062ABF5E0775221CB87A3F9E7496315578BB9462BC88FAAC4F54EB
+- C08-06-Integration.trx: 34/34 PASS; SHA256: 47AC37AEB965EA4BCD3C2F4FC3D1B94D97FD520DF78DC46FDD78FB792BD7FB8E

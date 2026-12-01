@@ -61,7 +61,8 @@ public sealed class C0805IssuerRecoveryTests
     {
         Assert.NotNull(a.Credential); Assert.NotNull(b.Credential);
         // Avoid displaying even synthetic credentials in assertions.
-        Assert.True(string.Equals(a.Credential, b.Credential, StringComparison.Ordinal));
+        Assert.True(CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.ASCII.GetBytes(a.Credential!), System.Text.Encoding.ASCII.GetBytes(b.Credential!)));
         Assert.Equal(a.Metadata, b.Metadata);
     }
     [Fact] public Task LostIssuanceReplyRecoversOriginalAndIntegratesWithLedger() => Lab(async l =>
@@ -147,5 +148,81 @@ public sealed class C0805IssuerRecoveryTests
         Assert.True(await l.Ledger.PurgeTerminalSyntheticAsync(a.Metadata!, Start.AddDays(31), l.Ct));
         Assert.Equal(SyntheticIssuanceState.Unknown, (await l.Recover(id, b, Start.AddDays(31))).State);
         Assert.Equal(1L, await l.Count());
+    });
+
+    private static byte[] CommandBody(int seats = 1) => System.Text.Encoding.UTF8.GetBytes(
+        "{\"seats\":" + seats + ",\"pickupPointId\":\"pickup-1\",\"acceptedConditionsVersion\":1}");
+    private static Task<VerifiedSyntheticAdmission> Admit(LabState l, string? token, byte[]? body = null,
+        string actor = "actor-a", string environment = "testing", bool authorized = true,
+        string resource = "trip-lab", DateTimeOffset? now = null, Func<string, byte[]?>? keys = null) =>
+        l.Ledger.AdmitOrRecoverSyntheticAsync(token, actor, environment, authorized, "CREATE_BOOKING", resource,
+            body ?? CommandBody(), keys ?? l.Resolve, now ?? Start, l.Ct);
+
+    [Fact] public Task VerifiedAdmissionBindsActualPayloadAndLedger() => Lab(async l =>
+    {
+        var issued = await l.Issue(Guid.NewGuid(), Binding());
+        var a = await Admit(l, issued.Credential);
+        Assert.Equal(VerifiedSyntheticState.Claimed, a.State); Assert.Equal(issued.Metadata, a.Metadata); Assert.NotNull(a.Claim);
+        Assert.Equal(VerifiedSyntheticState.InProgress, (await Admit(l, issued.Credential)).State);
+    });
+    [Fact] public Task VerifiedAdmissionRejectsWrongBodyScopeAndResource() => Lab(async l =>
+    {
+        var issued = await l.Issue(Guid.NewGuid(), Binding());
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential, CommandBody(2))).State);
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential, actor: "other")).State);
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential, environment: "other")).State);
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential, resource: "other-trip")).State);
+        Assert.Equal(VerifiedSyntheticState.Claimed, (await Admit(l, issued.Credential)).State);
+    });
+    [Fact] public Task VerifiedAdmissionRejectsTamperedAndUnrecordedCredential() => Lab(async l =>
+    {
+        var issued = await l.Issue(Guid.NewGuid(), Binding());
+        var unrecorded = CandidateKeyRules.SignCandidate(Binding(), "old", l.OldKey, Start);
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, unrecorded)).State);
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential + "a")).State);
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, null)).State);
+        Assert.Equal(VerifiedSyntheticState.Claimed, (await Admit(l, issued.Credential)).State);
+    });
+    [Fact] public Task VerifiedAdmissionConcurrentClaimOnlyOne() => Lab(async l =>
+    {
+        var issued = await l.Issue(Guid.NewGuid(), Binding());
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Admit(l, issued.Credential)));
+        Assert.Single(outcomes, x => x.State == VerifiedSyntheticState.Claimed);
+        Assert.All(outcomes, x => Assert.True(x.State is VerifiedSyntheticState.Claimed or VerifiedSyntheticState.InProgress or VerifiedSyntheticState.Unknown));
+    });
+    [Fact] public Task VerifiedAdmissionReplayRequiresCurrentAuthorizationAndKey() => Lab(async l =>
+    {
+        var issued = await l.Issue(Guid.NewGuid(), Binding()); var a = await Admit(l, issued.Credential);
+        var reference = Guid.NewGuid();
+        Assert.True(await l.Ledger.CompleteSyntheticAsync(a.Metadata!, a.Claim!.Value, reference, Start, l.Ct));
+        Assert.Equal(VerifiedSyntheticState.Unauthorized, (await Admit(l, issued.Credential, authorized: false)).State);
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential, keys: _ => null)).State);
+        var replay = await Admit(l, issued.Credential, now: Start.AddDays(2));
+        Assert.Equal(VerifiedSyntheticState.ReplayReference, replay.State); Assert.Equal(reference.ToString("D"), replay.ResultReference);
+        Assert.Null(replay.Claim);
+        Assert.Equal(VerifiedSyntheticState.ResultUnavailable, (await Admit(l, issued.Credential, now: Start.AddDays(7))).State);
+    });
+    [Fact] public Task VerifiedAdmissionExpiredOrPurgedNeverClaims() => Lab(async l =>
+    {
+        var issued = await l.Issue(Guid.NewGuid(), Binding());
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential, now: Start.AddDays(1))).State);
+        var a = await Admit(l, issued.Credential);
+        Assert.True(await l.Ledger.CompleteSyntheticAsync(a.Metadata!, a.Claim!.Value, Guid.NewGuid(), Start, l.Ct));
+        Assert.True(await l.Ledger.PurgeTerminalSyntheticAsync(a.Metadata!, Start.AddDays(31), l.Ct));
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential, now: Start.AddDays(31))).State);
+        Assert.Equal(0L, await l.Count());
+    });
+    [Fact] public Task VerifiedAdmissionRejectsCorruptedIssuedTime() => Lab(async l =>
+    {
+        var issued = await l.Issue(Guid.NewGuid(), Binding());
+        await l.Rows.UpdateOneAsync(new BsonDocument(), new BsonDocument("$inc", new BsonDocument { { "issued", -1 }, { "expires", -1 } }), cancellationToken: l.Ct);
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential)).State);
+    });
+    [Fact] public Task VerifiedAdmissionRejectsMalformedBodyWithoutClaim() => Lab(async l =>
+    {
+        var issued = await l.Issue(Guid.NewGuid(), Binding());
+        Assert.Equal(VerifiedSyntheticState.Unknown, (await Admit(l, issued.Credential, System.Text.Encoding.UTF8.GetBytes("{\"x\":1,\"x\":2}"))).State);
+        Assert.Equal(VerifiedSyntheticState.Unauthorized, (await Admit(l, issued.Credential, authorized: false)).State);
+        Assert.Equal(VerifiedSyntheticState.Claimed, (await Admit(l, issued.Credential)).State);
     });
 }
