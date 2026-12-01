@@ -65,3 +65,15 @@ C08-02: 37 pruebas previstas (18 vectores positivos, 16 negativos y 3 controles 
 - Sin escrituras conectadas.
 - REC/DELTA/BYRON oficiales: NOT_RUN.
 - Gate SDD-1 global: NO APROBADO.
+
+
+## C08-04 — Laboratorio transaccional de reservas
+
+- Se reutiliza el ledger C08-03 mediante un overload que participa en una transacción MongoDB activa. El reclamo UNRESOLVED permanece fuera de esa transacción.
+- Colecciones de laboratorio: viajes de un asiento, reservas y referencias terminales. El débito/restitución, reserva y resultado terminal comparten la transacción con snapshot/majority; los reintentos del driver no generan efectos externos.
+- Ocho escenarios nuevos, más regresión de ocho pruebas C08-03. Los estados sintéticos NO_SEATS, DUPLICATE, ALREADY_CANCELLED y NOT_FOUND no son contratos HTTP ni códigos oficiales.
+- Prueba de respuesta descartada después de commit conocido; NO prueba commit ambiguo real. Abortos dejan el reclamo irresuelto; no existe recuperación definitiva ni reemisión automática.
+- No integra reglas de A/B/C, autorización JWT real, condiciones/versiones, cancelación global, horarios, capacidad multi-asiento, nueva reserva tras cancelar, emisión ni persistencia de respuestas reales. Sin DI/HTTP ni acceso a datos reales.
+- Evidencia experimental para revisión Mark/Byron/Ulises; no sustituye REC/DELTA/BYRON oficiales, que permanecen NOT_RUN. Gate SDD-1 global NO APROBADO.
+
+Evidencia local C08-03/04: 16/16 PASS; 8 casos nuevos; C08-04.trx SHA256: C05D2ABE64D6FAD29F17FFA8DE7DF8655D5C07B3F298E7C535D868CA0B9A02E4.

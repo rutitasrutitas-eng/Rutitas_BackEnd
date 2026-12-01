@@ -91,7 +91,20 @@ public sealed class IsolatedC08IntentLedger
         var result = await rows.UpdateOneAsync(filter, update, cancellationToken: ct);
         return result.IsAcknowledged && result.ModifiedCount == 1 ? claim : null;
     }
-    public async Task<bool> CompleteSyntheticAsync(SyntheticIntent x, Guid claim, Guid resultReference, DateTimeOffset now, CancellationToken ct)
+    public Task<bool> CompleteSyntheticAsync(SyntheticIntent x, Guid claim, Guid resultReference, DateTimeOffset now, CancellationToken ct) =>
+        CompleteCoreAsync(null, x, claim, resultReference, now, ct);
+
+    // Laboratory only: enlist the terminal evidence in the caller's synthetic transaction.
+    // Claim remains outside the transaction, so abort leaves UNRESOLVED, not automatically retryable.
+    public Task<bool> CompleteSyntheticInTransactionAsync(IClientSessionHandle session, SyntheticIntent x,
+        Guid claim, Guid resultReference, DateTimeOffset now, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!session.IsInTransaction) throw new InvalidOperationException("Active synthetic transaction required.");
+        return CompleteCoreAsync(session, x, claim, resultReference, now, ct);
+    }
+    private async Task<bool> CompleteCoreAsync(IClientSessionHandle? session, SyntheticIntent x, Guid claim,
+        Guid resultReference, DateTimeOffset now, CancellationToken ct)
     {
         Check(x);
         if (claim == Guid.Empty || resultReference == Guid.Empty) return false;
@@ -100,7 +113,9 @@ public sealed class IsolatedC08IntentLedger
             .Add("claimed", new BsonDocument("$lte", t));
         var update = new BsonDocument("$set", new BsonDocument
         { { "state", "TERMINAL" }, { "terminal", t }, { "resultRef", resultReference.ToString("D") } });
-        var result = await rows.UpdateOneAsync(filter, update, cancellationToken: ct);
+        var result = session is null
+            ? await rows.UpdateOneAsync(filter, update, cancellationToken: ct)
+            : await rows.UpdateOneAsync(session, filter, update, cancellationToken: ct);
         return result.IsAcknowledged && result.ModifiedCount == 1;
     }
     public async Task<SyntheticInspection> InspectAsync(SyntheticIntent x, DateTimeOffset now, CancellationToken ct)
