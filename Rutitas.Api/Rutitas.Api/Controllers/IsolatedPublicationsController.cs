@@ -38,6 +38,8 @@ public sealed class IsolatedPublicationsController(PublicationService service) :
         var subjects = User.FindAll("sub").Select(x => x.Value).ToArray();
         if (User.Identity?.IsAuthenticated != true || subjects.Length != 1 || string.IsNullOrWhiteSpace(subjects[0]))
             return Error(401, "UNAUTHENTICATED");
+        if (!ModelState.IsValid || Request.Query.Any(x => x.Value.Count > 1))
+            return Error(400, "INVALID_REQUEST");
         try { return Ok(await operation(subjects[0])); }
         catch (PublicationRuleException ex) { return Error(ex.Status, ex.Code); }
     }

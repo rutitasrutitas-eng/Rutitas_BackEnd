@@ -25,3 +25,30 @@ Sin conexion a datos reales.
 Idempotencia C08 y autorizacion real pendientes.
 REC / DELTA / BYRON oficiales: NOT_RUN.
 Gate SDD-1 global: NO APROBADO.
+
+
+## A03 - HTTP read boundary candidate
+
+TestServer exposes only IsolatedPublicationsController inside a synthetic test host.
+The product MVC registration, Program.cs and data sources remain unchanged.
+The lab uses ephemeral JWT signing keys, synthetic accounts and a read-only fixture.
+It exercises JSON projections, pagination, malformed queries, visibility, JWT checks
+and disabled POST/PATCH. Duplicate query values are rejected as a candidate rule.
+This does not certify product JWT/session revocation, Mongo query scalability,
+production authorization, proxy/cache behavior or official acceptance.
+No connected writes; no real data; REC/DELTA/BYRON NOT_RUN.
+Gate SDD-1 global: NO APROBADO. Test results pending execution.
+
+## A03 - Evidencia final 01/12/2026
+
+- A03-Final-HTTP.trx: 20/20 PASS. SHA256: 639E43102D3E696A5D23EECD8A784D5310EBC7B5071B2E0E5FC94F3CA285A411
+- A03-Final-Unit.trx: 33/33 PASS. SHA256: B803DAA6B013F20C20DEFE4A4B1A7A4B6911FDBDC1E4B6C6FCD67F7BF75EB13B
+
+Regresion actual: 53/53 PASS.
+Integracion MongoDB anterior A02: 1/1 PASS.
+Cobertura acumulada de casos locales A01-A03: 54.
+Servidor HTTP exclusivamente de pruebas.
+Sin registro HTTP en el producto.
+Escrituras conectadas deshabilitadas.
+REC/DELTA/BYRON oficiales: NOT_RUN.
+Gate SDD-1 global: NO APROBADO.
