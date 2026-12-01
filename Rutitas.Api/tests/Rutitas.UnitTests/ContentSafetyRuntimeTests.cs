@@ -3,6 +3,7 @@ using Xunit;
 
 namespace Rutitas.UnitTests;
 
+[Collection("Content Safety Exclusive Concurrency")]
 public sealed class ContentSafetyRuntimeTests
 {
     [Theory]

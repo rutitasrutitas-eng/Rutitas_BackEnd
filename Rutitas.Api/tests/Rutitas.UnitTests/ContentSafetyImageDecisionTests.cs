@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Rutitas.UnitTests;
 
+[Collection("Content Safety Exclusive Concurrency")]
 public sealed class ContentSafetyImageDecisionTests
 {
     private const string Owner = "synthetic-owner";

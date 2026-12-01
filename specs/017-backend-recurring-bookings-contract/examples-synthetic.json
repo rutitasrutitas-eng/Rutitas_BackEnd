@@ -1,0 +1,186 @@
+{
+  "PublishedRoute": {
+    "publishedRouteId": "offer_demo_001",
+    "catalogRouteId": null,
+    "origin": {
+      "name": "Punto sintético A",
+      "lat": 20,
+      "lng": -99
+    },
+    "destination": {
+      "name": "Punto sintético B",
+      "lat": 20.02,
+      "lng": -99.02
+    },
+    "recurring": true,
+    "days": [
+      "MON",
+      "TUE"
+    ],
+    "departureLocalTime": "07:00",
+    "defaultCapacity": 4,
+    "status": "PUBLISHED",
+    "timeZoneId": "America/Mexico_City",
+    "version": 1
+  },
+  "TripInstance": {
+    "tripInstanceId": "trip_demo_001",
+    "publishedRouteId": "offer_demo_001",
+    "serviceDate": "2026-11-30",
+    "departureAtUtc": "2026-11-30T13:00:00Z",
+    "capacity": 4,
+    "availableSeats": 3,
+    "status": "SCHEDULED",
+    "bookingEnabled": true,
+    "timeZoneId": "America/Mexico_City",
+    "version": 1,
+    "departureLocalTime": "07:00"
+  },
+  "CreateBookingRequest": {
+    "seats": 1
+  },
+  "Booking": {
+    "bookingId": "booking_demo_001",
+    "tripInstanceId": "trip_demo_001",
+    "seats": 1,
+    "status": "CONFIRMED",
+    "createdAtUtc": "2026-11-28T07:00:00Z",
+    "cancelledAtUtc": null
+  },
+  "DriverBooking": {
+    "bookingId": "booking_demo_001",
+    "tripInstanceId": "trip_demo_001",
+    "seats": 1,
+    "status": "CONFIRMED",
+    "createdAtUtc": "2026-11-28T07:00:00Z",
+    "cancelledAtUtc": null,
+    "passengerId": "synthetic_passenger_01"
+  },
+  "Problem": {
+    "type": "urn:rutitas:problem:duplicate-active-booking",
+    "title": "Reserva activa duplicada",
+    "status": 409,
+    "traceId": "synthetic-trace-01",
+    "code": "DUPLICATE_ACTIVE_BOOKING"
+  },
+  "PublishedRoutePage": {
+    "items": [
+      {
+        "publishedRouteId": "offer_demo_001",
+        "catalogRouteId": null,
+        "origin": {
+          "name": "Punto sintético A",
+          "lat": 20,
+          "lng": -99
+        },
+        "destination": {
+          "name": "Punto sintético B",
+          "lat": 20.02,
+          "lng": -99.02
+        },
+        "recurring": true,
+        "days": [
+          "MON",
+          "TUE"
+        ],
+        "departureLocalTime": "07:00",
+        "defaultCapacity": 4,
+        "status": "PUBLISHED",
+        "timeZoneId": "America/Mexico_City",
+        "version": 1
+      }
+    ],
+    "page": 1,
+    "pageSize": 20,
+    "total": 1,
+    "totalPages": 1
+  },
+  "TripPage": {
+    "items": [
+      {
+        "tripInstanceId": "trip_demo_001",
+        "publishedRouteId": "offer_demo_001",
+        "serviceDate": "2026-11-30",
+        "departureAtUtc": "2026-11-30T13:00:00Z",
+        "capacity": 4,
+        "availableSeats": 3,
+        "status": "SCHEDULED",
+        "bookingEnabled": true,
+        "timeZoneId": "America/Mexico_City",
+        "version": 1,
+        "departureLocalTime": "07:00"
+      }
+    ],
+    "page": 1,
+    "pageSize": 20,
+    "total": 1,
+    "totalPages": 1
+  },
+  "BookingPage": {
+    "items": [
+      {
+        "bookingId": "booking_demo_001",
+        "tripInstanceId": "trip_demo_001",
+        "seats": 1,
+        "status": "CONFIRMED",
+        "createdAtUtc": "2026-11-28T07:00:00Z",
+        "cancelledAtUtc": null
+      }
+    ],
+    "page": 1,
+    "pageSize": 20,
+    "total": 1,
+    "totalPages": 1
+  },
+  "DriverBookingPage": {
+    "items": [
+      {
+        "bookingId": "booking_demo_001",
+        "tripInstanceId": "trip_demo_001",
+        "seats": 1,
+        "status": "CONFIRMED",
+        "createdAtUtc": "2026-11-28T07:00:00Z",
+        "cancelledAtUtc": null,
+        "passengerId": "synthetic_passenger_01"
+      }
+    ],
+    "page": 1,
+    "pageSize": 20,
+    "total": 1,
+    "totalPages": 1
+  },
+  "CreatePublishedRouteRequest": {
+    "catalogRouteId": null,
+    "origin": {
+      "name": "Punto sintético A",
+      "lat": 20,
+      "lng": -99
+    },
+    "destination": {
+      "name": "Punto sintético B",
+      "lat": 20.02,
+      "lng": -99.02
+    },
+    "recurring": true,
+    "days": [
+      "MON",
+      "TUE"
+    ],
+    "departureLocalTime": "07:00",
+    "timeZoneId": "America/Mexico_City",
+    "defaultCapacity": 4
+  },
+  "UpdatePublishedRouteRequest": {
+    "expectedVersion": 1,
+    "defaultCapacity": 5
+  },
+  "CreateTripInstanceRequest": {
+    "serviceDate": "2026-12-01",
+    "departureLocalTime": "07:00",
+    "capacity": 4
+  },
+  "UpdateTripInstanceRequest": {
+    "expectedVersion": 1,
+    "capacity": 5
+  }
+}

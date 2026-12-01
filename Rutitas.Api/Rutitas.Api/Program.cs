@@ -403,6 +403,8 @@ builder.Services.AddSingleton<
 builder.Services.AddScoped<
     Rutitas.Api.Services.AccountDeletionAdmissionFilter>();
 
+Rutitas.Api.Maps.MapsRegistration.Add(builder.Services);
+
 builder.Services.AddSingleton<
     Rutitas.Api.Services.ContentSafetyRuntime>(sp =>
 {
@@ -420,6 +422,10 @@ builder.Services.AddSingleton<
 });
 
 var app = builder.Build();
+
+// Fail closed before database initialization.
+_ = app.Services.GetRequiredService<
+    Rutitas.Api.Maps.MapsRuntime>();
 
 // Validate isolation before the existing database startup.
 _ = app.Services.GetRequiredService<
@@ -586,6 +592,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseRouting();
+Rutitas.Api.Maps.MapsRegistration.Use(app);
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

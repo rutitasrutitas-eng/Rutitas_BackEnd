@@ -1,0 +1,2554 @@
+openapi: 3.1.0
+info:
+  title: Rutitas — Salidas y reservas recurrentes (candidato)
+  version: 0.3.0-candidate
+  description: Candidato documental autorizado de 14 operaciones. No implementado ni desplegado. DEC-01 a DEC-10
+    y autorizaciones modulares; decisiones tecnicas pendientes segun matriz. No sustituye v0.2.
+servers:
+- url: /api/v1
+  description: Prefijo propuesto, no servidor disponible.
+x-status: CANDIDATE_NOT_IMPLEMENTED
+x-baseline: ffe93e73381a556ba0ffff48172599fbfd4f51ce
+security:
+- bearerAuth: []
+tags:
+- name: PublishedRoutes
+- name: Trips
+- name: Bookings
+- name: Idempotency
+paths:
+  /published-routes:
+    get:
+      operationId: listPublishedRoutesCandidate
+      summary: Consultar publicaciones visibles
+      tags:
+      - PublishedRoutes
+      description: 'scope visible: projection VISIBLE; mine: OWNER own publications including inactive. Actor from
+        JWT sub; no private fields.'
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: scope
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - visible
+          - mine
+          default: visible
+        description: 'mine: publicaciones propias, incluidas inactivas; actor desde sub.'
+      responses:
+        '200':
+          description: Página de publicaciones
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedRoutePage'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+    post:
+      operationId: createPublishedRouteCandidate
+      tags:
+      - PublishedRoutes
+      summary: Crear publicacion propia
+      description: Owner from JWT; verify eligibility, locations and vehicle capacity. No trips materialized automatically.
+        Connected writes disabled until idempotency validation.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 32
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: Opaque server-issued authenticated credential; never logged. Format/size and signing mechanism
+            pending security review.
+        description: Server-issued; bind account, environment, operation, resource and canonical fingerprint. Verify
+          current authorization. Admit new mutations only before authenticated expiry (24h); terminal replay within
+          7 days even after admission. Marker >=30 days from later of admission expiry and terminal result. Never
+          purge unresolved or reexecute expired credential; never infer non-execution from absence. Same intent/key
+          on uncertainty; no automatic reissue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePublishedRouteRequest'
+      responses:
+        '201':
+          description: Authorized terminal result; replay is historical, not current state. Query current resource
+            separately; no second mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedRouteOwner'
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+        '409':
+          $ref: '#/components/responses/Error409'
+      x-idempotency-operation: CREATE_PUBLICATION
+  /published-routes/{publishedRouteId}/trips:
+    get:
+      operationId: listTripInstancesCandidate
+      summary: Consultar salidas de una publicación
+      tags:
+      - Trips
+      description: Authorized deterministic order by UTC and trip ID. Owner sees prepared trips; others never see
+        PREPARED or DISCARDED. Candidate query window 30 inclusive civil dates, pilot IANA zone.
+      parameters:
+      - name: publishedRouteId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+        description: Fecha civil inicial inclusive
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+        description: Inclusive last civil date; proposed maximum 30 inclusive dates.
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Página de salidas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripPage'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+    post:
+      operationId: createTripInstanceCandidate
+      tags:
+      - Trips
+      summary: Crear salida individual
+      description: Owner eligible; UTC derived from date, local time and IANA zone; reject ambiguity, enforce 30-day
+        horizon, unique occurrence, authorized vehicle and 15-minute margin with either same driver or vehicle.
+        PREPARED candidate not bookable. No automatic generation.
+      parameters:
+      - name: publishedRouteId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 32
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: Opaque server-issued authenticated credential; never logged. Format/size and signing mechanism
+            pending security review.
+        description: Server-issued; bind account, environment, operation, resource and canonical fingerprint. Verify
+          current authorization. Admit new mutations only before authenticated expiry (24h); terminal replay within
+          7 days even after admission. Marker >=30 days from later of admission expiry and terminal result. Never
+          purge unresolved or reexecute expired credential; never infer non-execution from absence. Same intent/key
+          on uncertainty; no automatic reissue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTripInstanceRequest'
+      responses:
+        '201':
+          description: Authorized terminal result; replay is historical, not current state. Query current resource
+            separately; no second mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripInstanceOwner'
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+        '409':
+          $ref: '#/components/responses/Error409'
+      x-idempotency-operation: CREATE_TRIP
+  /trips/{tripInstanceId}:
+    get:
+      operationId: getTripInstanceCandidate
+      summary: Consultar disponibilidad de una salida
+      tags:
+      - Trips
+      description: Authorized current availability; bookingEnabled is derived; not a seat guarantee. Owner-only
+        prepared projection.
+      parameters:
+      - name: tripInstanceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      responses:
+        '200':
+          description: Salida visible
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/TripInstance'
+                - $ref: '#/components/schemas/TripInstanceOwner'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+    patch:
+      operationId: updateTripInstanceCandidate
+      tags:
+      - Trips
+      summary: Editar salida propia con version
+      description: Owner only, expectedVersion atomic. EDIT only permitted fields; material changes cannot silently
+        modify active accepted conditions. ACTIVATE requires definitively cancelled linked original and revalidation;
+        DISCARD only prepared. Candidate transitions, no automatic transfer/reactivation. Guard driver and vehicle
+        conflicts.
+      parameters:
+      - name: tripInstanceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 32
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: Opaque server-issued authenticated credential; never logged. Format/size and signing mechanism
+            pending security review.
+        description: Server-issued; bind account, environment, operation, resource and canonical fingerprint. Verify
+          current authorization. Admit new mutations only before authenticated expiry (24h); terminal replay within
+          7 days even after admission. Marker >=30 days from later of admission expiry and terminal result. Never
+          purge unresolved or reexecute expired credential; never infer non-execution from absence. Same intent/key
+          on uncertainty; no automatic reissue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTripInstanceRequest'
+      responses:
+        '200':
+          description: Authorized terminal result; replay is historical, not current state. Query current resource
+            separately; no second mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TripInstanceOwner'
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+        '409':
+          $ref: '#/components/responses/Error409'
+      x-idempotency-operation: UPDATE_TRIP
+  /trips/{tripInstanceId}/bookings:
+    post:
+      operationId: createBookingCandidate
+      summary: Reservar una salida
+      tags:
+      - Bookings
+      description: Actor JWT; one active CONFIRMED per passenger and trip. Validate acceptedConditionsVersion, pickup,
+        capacity, eligibility and server clock; close at T-10 min, 30-day horizon. Atomic conditional seat decrement,
+        booking, snapshot and durable idempotent result. No manual approval or seat hold.
+      parameters:
+      - name: tripInstanceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 32
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: Opaque server-issued authenticated credential; never logged. Format/size and signing mechanism
+            pending security review.
+        description: Server-issued; bind account, environment, operation, resource and canonical fingerprint. Verify
+          current authorization. Admit new mutations only before authenticated expiry (24h); terminal replay within
+          7 days even after admission. Marker >=30 days from later of admission expiry and terminal result. Never
+          purge unresolved or reexecute expired credential; never infer non-execution from absence. Same intent/key
+          on uncertainty; no automatic reissue.
+      responses:
+        '201':
+          description: Authorized terminal result; replay is historical, not current state. Query current resource
+            separately; no second mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+        '409':
+          $ref: '#/components/responses/Error409'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      x-idempotency-operation: CREATE_BOOKING
+    get:
+      operationId: listDriverTripBookingsCandidate
+      summary: Consultar reservas de salida propia
+      tags:
+      - Bookings
+      description: Owner only; active passenger minimum; cancelled history excludes passenger identity and pickup.
+        Never reveal contacts or tokens.
+      parameters:
+      - name: tripInstanceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Reservas visibles para el conductor titular
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverBookingPage'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /bookings/me:
+    get:
+      operationId: listMyBookingsCandidate
+      summary: Consultar reservas propias
+      tags:
+      - Bookings
+      description: Own bookings only, currently authorized minimized snapshot. Historical records not auto-imported;
+        no temporary private data until privacy approval.
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      responses:
+        '200':
+          description: Página de reservas propias conectadas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPage'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /bookings/{bookingId}/cancel:
+    post:
+      operationId: cancelBookingCandidate
+      summary: Cancelar reserva propia
+      tags:
+      - Bookings
+      description: Own booking only; no body; before departure, transition and restore seats exactly once atomically.
+        Prior authorized terminal replay may return 204 without mutation after cutoff.
+      parameters:
+      - name: bookingId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 32
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: Opaque server-issued authenticated credential; never logged. Format/size and signing mechanism
+            pending security review.
+        description: Server-issued; bind account, environment, operation, resource and canonical fingerprint. Verify
+          current authorization. Admit new mutations only before authenticated expiry (24h); terminal replay within
+          7 days even after admission. Marker >=30 days from later of admission expiry and terminal result. Never
+          purge unresolved or reexecute expired credential; never infer non-execution from absence. Same intent/key
+          on uncertainty; no automatic reissue.
+      responses:
+        '204':
+          description: Authorized terminal result; replay is historical, not current state. Query current resource
+            separately; no second mutation.
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+        '409':
+          $ref: '#/components/responses/Error409'
+      x-idempotency-operation: CANCEL_BOOKING
+  /published-routes/{publishedRouteId}:
+    patch:
+      operationId: updatePublishedRouteCandidate
+      tags:
+      - PublishedRoutes
+      summary: Editar patron de publicacion propia
+      description: Owner only, atomic expectedVersion. Changes defaults prospectively; no rewriting materialized
+        trips; validate combined recurrence. Connected writes gated.
+      parameters:
+      - name: publishedRouteId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 32
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: Opaque server-issued authenticated credential; never logged. Format/size and signing mechanism
+            pending security review.
+        description: Server-issued; bind account, environment, operation, resource and canonical fingerprint. Verify
+          current authorization. Admit new mutations only before authenticated expiry (24h); terminal replay within
+          7 days even after admission. Marker >=30 days from later of admission expiry and terminal result. Never
+          purge unresolved or reexecute expired credential; never infer non-execution from absence. Same intent/key
+          on uncertainty; no automatic reissue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePublishedRouteRequest'
+      responses:
+        '200':
+          description: Authorized terminal result; replay is historical, not current state. Query current resource
+            separately; no second mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedRouteOwner'
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+        '409':
+          $ref: '#/components/responses/Error409'
+      x-idempotency-operation: UPDATE_PUBLICATION
+    get:
+      operationId: getPublishedRouteCandidate
+      summary: Consultar publicación individual
+      tags:
+      - PublishedRoutes
+      description: Visible authenticated projection or owner projection; no foreign private fields. No-store.
+      parameters:
+      - name: publishedRouteId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      responses:
+        '200':
+          description: Authorized publication
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/PublishedRoute'
+                - $ref: '#/components/schemas/PublishedRouteOwner'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /trips/{tripInstanceId}/cancel:
+    post:
+      operationId: cancelTripCandidate
+      summary: Cancelar salida completa
+      tags:
+      - Trips
+      parameters:
+      - name: tripInstanceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ResourceId'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 32
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: Opaque server-issued authenticated credential; never logged. Format/size and signing mechanism
+            pending security review.
+        description: Server-issued; bind account, environment, operation, resource and canonical fingerprint. Verify
+          current authorization. Admit new mutations only before authenticated expiry (24h); terminal replay within
+          7 days even after admission. Marker >=30 days from later of admission expiry and terminal result. Never
+          purge unresolved or reexecute expired credential; never infer non-execution from absence. Same intent/key
+          on uncertainty; no automatic reissue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelTripRequest'
+      responses:
+        '200':
+          description: Authorized terminal result; replay is historical, not current state. Query current resource
+            separately; no second mutation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelTripResult'
+          headers:
+            Idempotency-Replayed:
+              schema:
+                type: boolean
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+      description: Owner only before departure; expectedVersion. Atomically close trip, cancel active bookings,
+        restore once, preserve history, release assignment and record events and result. Prepared replacement stays
+        disabled until separate verified activation. No delivery guarantee.
+      x-idempotency-operation: CANCEL_TRIP
+  /idempotency/keys:
+    post:
+      operationId: issueIdempotencyKeyCandidate
+      summary: Emitir credencial de idempotencia
+      tags:
+      - Idempotency
+      description: JWT vigente, rate limit, sin efectos de negocio. Deduplicar por entorno/cuenta/intentId y parámetros
+        inmutables; misma credencial durante admisión cuando coinciden. No renovar automáticamente. Pasada la admisión,
+        usar la credencial ya persistida para recuperación autorizada; si se perdió antes del primer envío, reconciliar
+        intención, no asumir no ejecución por ausencia. Tras purga no se garantiza reconocer indefinidamente intentId.
+        No registrar credencial completa.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdempotencyIssueRequest'
+      responses:
+        '200':
+          description: Emisión o recuperación de la misma credencial dentro de admisión
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdempotencyIssueResult'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ResourceId:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: ^[A-Za-z0-9_-]+$
+    CatalogRouteId:
+      type: string
+      pattern: ^[a-fA-F0-9]{24}$
+    Location:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - lat
+      - lng
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 160
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+      description: Verified authorized location. No synthetic or unknown coordinate sentinel; source and authorization
+        verified by server.
+    PublishedRoute:
+      type: object
+      additionalProperties: false
+      required:
+      - publishedRouteId
+      - catalogRouteId
+      - origin
+      - destination
+      - recurring
+      - days
+      - departureLocalTime
+      - timeZoneId
+      - defaultCapacity
+      - status
+      - version
+      - defaultPricePerSeat
+      - defaultOperationalDurationMinutes
+      - defaultWaitMinutes
+      - pickupPoints
+      - projection
+      properties:
+        publishedRouteId:
+          $ref: '#/components/schemas/ResourceId'
+        catalogRouteId:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogRouteId'
+          - type: 'null'
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        recurring:
+          type: boolean
+        days:
+          type: array
+          uniqueItems: true
+          maxItems: 7
+          items:
+            type: string
+            enum:
+            - MON
+            - TUE
+            - WED
+            - THU
+            - FRI
+            - SAT
+            - SUN
+        departureLocalTime:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        defaultCapacity:
+          type: integer
+          minimum: 1
+          maximum: 4
+        status:
+          type: string
+          enum:
+          - PUBLISHED
+          - INACTIVE
+        timeZoneId:
+          type: string
+          const: America/Mexico_City
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Revision del recurso asignada por servidor; aumenta con cada mutacion relevante.
+        defaultPricePerSeat:
+          $ref: '#/components/schemas/Money'
+        defaultOperationalDurationMinutes:
+          type: integer
+          minimum: 5
+          maximum: 240
+        defaultWaitMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10
+        pickupPoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/PickupPoint'
+          minItems: 1
+          maxItems: 20
+        projection:
+          type: string
+          const: VISIBLE
+      allOf:
+      - if:
+          properties:
+            recurring:
+              const: true
+        then:
+          properties:
+            days:
+              minItems: 1
+        else:
+          properties:
+            days:
+              maxItems: 0
+      description: Visible authenticated projection; no private owner or vehicle fields.
+    TripInstance:
+      type: object
+      additionalProperties: false
+      required:
+      - tripInstanceId
+      - publishedRouteId
+      - serviceDate
+      - departureAtUtc
+      - timeZoneId
+      - capacity
+      - availableSeats
+      - status
+      - bookingEnabled
+      - version
+      - departureLocalTime
+      - operationalDurationMinutes
+      - waitMinutes
+      - pricePerSeat
+      - occupiedSeats
+      - conditionsVersion
+      - origin
+      - destination
+      - pickupPoints
+      - driver
+      - vehicle
+      - bookingDisabledReason
+      - projection
+      properties:
+        tripInstanceId:
+          $ref: '#/components/schemas/ResourceId'
+        publishedRouteId:
+          $ref: '#/components/schemas/ResourceId'
+        serviceDate:
+          type: string
+          format: date
+        departureAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 4
+        availableSeats:
+          type: integer
+          minimum: 0
+          maximum: 4
+        status:
+          type: string
+          enum:
+          - SCHEDULED
+          - CANCELLED
+          - COMPLETED
+        bookingEnabled:
+          type: boolean
+          description: Valor derivado por servidor; false si no se ha conciliado la capacidad histórica o no se
+            permite reservar.
+        timeZoneId:
+          type: string
+          const: America/Mexico_City
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Revision del recurso asignada por servidor; aumenta con cada mutacion relevante.
+        departureLocalTime:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        operationalDurationMinutes:
+          type: integer
+          minimum: 5
+          maximum: 240
+        waitMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10
+        pricePerSeat:
+          $ref: '#/components/schemas/Money'
+        occupiedSeats:
+          type: integer
+          minimum: 0
+          maximum: 4
+        conditionsVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        pickupPoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/PickupPoint'
+          minItems: 1
+          maxItems: 20
+        driver:
+          $ref: '#/components/schemas/DriverPublic'
+        vehicle:
+          $ref: '#/components/schemas/VehiclePublic'
+        estimatedArrivalAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        bookingDisabledReason:
+          type: string
+          enum:
+          - NONE
+          - NO_SEATS
+          - BOOKING_CLOSED
+          - OUTSIDE_HORIZON
+          - CANCELLED
+          - COMPLETED
+          - PREPARED
+          - DISCARDED
+          - NOT_ELIGIBLE
+          - HISTORICAL_CAPACITY_UNRESOLVED
+        projection:
+          type: string
+          const: VISIBLE
+      description: Server snapshot. capacity = occupiedSeats + availableSeats; eligibility and cutoff are server-authoritative.
+        Ordinary capacity consumption increments version only. No private plate or personal contacts.
+      allOf:
+      - if:
+          properties:
+            status:
+              enum:
+              - CANCELLED
+              - COMPLETED
+        then:
+          properties:
+            bookingEnabled:
+              const: false
+      - if:
+          properties:
+            bookingEnabled:
+              const: true
+        then:
+          properties:
+            status:
+              const: SCHEDULED
+            availableSeats:
+              type: integer
+              minimum: 1
+              maximum: 4
+            bookingDisabledReason:
+              const: NONE
+        else:
+          properties:
+            bookingDisabledReason:
+              not:
+                const: NONE
+    CreateBookingRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - seats
+      - pickupPointId
+      - acceptedConditionsVersion
+      properties:
+        seats:
+          type: integer
+          minimum: 1
+          maximum: 4
+        pickupPointId:
+          $ref: '#/components/schemas/ResourceId'
+        acceptedConditionsVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+    Booking:
+      type: object
+      additionalProperties: false
+      required:
+      - bookingId
+      - tripInstanceId
+      - seats
+      - status
+      - createdAtUtc
+      - cancelledAtUtc
+      - acceptedConditions
+      properties:
+        bookingId:
+          $ref: '#/components/schemas/ResourceId'
+        tripInstanceId:
+          $ref: '#/components/schemas/ResourceId'
+        seats:
+          type: integer
+          minimum: 1
+          maximum: 4
+        status:
+          type: string
+          enum:
+          - CONFIRMED
+          - CANCELLED
+        createdAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        cancelledAtUtc:
+          anyOf:
+          - type: string
+            format: date-time
+            pattern: Z$
+          - type: 'null'
+        acceptedConditions:
+          $ref: '#/components/schemas/AcceptedConditions'
+      allOf:
+      - if:
+          properties:
+            status:
+              const: CONFIRMED
+        then:
+          properties:
+            cancelledAtUtc:
+              type: 'null'
+        else:
+          properties:
+            cancelledAtUtc:
+              type: string
+              format: date-time
+              pattern: Z$
+    DriverBooking:
+      type: object
+      additionalProperties: false
+      required:
+      - bookingId
+      - tripInstanceId
+      - seats
+      - status
+      - createdAtUtc
+      - cancelledAtUtc
+      properties:
+        bookingId:
+          $ref: '#/components/schemas/ResourceId'
+        tripInstanceId:
+          $ref: '#/components/schemas/ResourceId'
+        passengerId:
+          $ref: '#/components/schemas/ResourceId'
+        seats:
+          type: integer
+          minimum: 1
+          maximum: 4
+        status:
+          type: string
+          enum:
+          - CONFIRMED
+          - CANCELLED
+        createdAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        cancelledAtUtc:
+          anyOf:
+          - type: string
+            format: date-time
+            pattern: Z$
+          - type: 'null'
+        passengerDisplayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        pickupPointId:
+          $ref: '#/components/schemas/ResourceId'
+      allOf:
+      - if:
+          properties:
+            status:
+              const: CONFIRMED
+        then:
+          properties:
+            cancelledAtUtc:
+              type: 'null'
+        else:
+          properties:
+            cancelledAtUtc:
+              type: string
+              format: date-time
+              pattern: Z$
+      - if:
+          properties:
+            status:
+              const: CONFIRMED
+        then:
+          required:
+          - passengerId
+          - pickupPointId
+        else:
+          not:
+            anyOf:
+            - required:
+              - passengerId
+            - required:
+              - passengerDisplayName
+            - required:
+              - pickupPointId
+      description: Owner only. Minimal passenger data for active booking; cancelled history omits passenger identity
+        and pickup point pending privacy approval.
+    Problem:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - title
+      - status
+      - traceId
+      - code
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          enum:
+          - 400
+          - 401
+          - 403
+          - 404
+          - 409
+          - 429
+          - 500
+          - 503
+        traceId:
+          type: string
+          minLength: 1
+        code:
+          type: string
+          enum:
+          - INVALID_REQUEST
+          - UNAUTHENTICATED
+          - FORBIDDEN
+          - NOT_FOUND
+          - DUPLICATE_ACTIVE_BOOKING
+          - INSUFFICIENT_SEATS
+          - TRIP_NOT_BOOKABLE
+          - CANCELLATION_NOT_ALLOWED
+          - IDEMPOTENCY_KEY_REUSED
+          - OPERATION_IN_PROGRESS
+          - RATE_LIMITED
+          - TEMPORARILY_UNAVAILABLE
+          - INTERNAL_ERROR
+          - VERSION_CONFLICT
+          - CAPACITY_BELOW_OCCUPIED
+          - TRIP_HAS_ACTIVE_BOOKINGS
+          - DUPLICATE_TRIP_OCCURRENCE
+          - HISTORICAL_CAPACITY_UNRESOLVED
+          - PUBLICATION_NOT_EDITABLE
+          - TIME_INVALID
+          - INVALID_IDEMPOTENCY_KEY
+          - LIMIT_EXCEEDED
+          - CONDITIONS_CHANGED
+          - BOOKING_CLOSED
+          - DRIVER_SCHEDULE_CONFLICT
+          - VEHICLE_SCHEDULE_CONFLICT
+          - VEHICLE_NOT_ELIGIBLE
+          - IDEMPOTENCY_KEY_EXPIRED
+          - IDEMPOTENCY_RESULT_UNAVAILABLE
+          - RESULT_UNKNOWN
+          - REPLACEMENT_NOT_ACTIVATABLE
+          - REPLACEMENT_ALREADY_OPEN
+        detail:
+          type: string
+          description: Safe detail; never credentials, personal data or proof of non-execution from absence.
+      allOf:
+      - if:
+          properties:
+            status:
+              const: 400
+        then:
+          properties:
+            code:
+              enum:
+              - INVALID_REQUEST
+              - TIME_INVALID
+              - INVALID_IDEMPOTENCY_KEY
+              - LIMIT_EXCEEDED
+      - if:
+          properties:
+            status:
+              const: 401
+        then:
+          properties:
+            code:
+              enum:
+              - UNAUTHENTICATED
+      - if:
+          properties:
+            status:
+              const: 403
+        then:
+          properties:
+            code:
+              enum:
+              - FORBIDDEN
+      - if:
+          properties:
+            status:
+              const: 404
+        then:
+          properties:
+            code:
+              enum:
+              - NOT_FOUND
+      - if:
+          properties:
+            status:
+              const: 409
+        then:
+          properties:
+            code:
+              enum:
+              - DUPLICATE_ACTIVE_BOOKING
+              - INSUFFICIENT_SEATS
+              - TRIP_NOT_BOOKABLE
+              - CANCELLATION_NOT_ALLOWED
+              - IDEMPOTENCY_KEY_REUSED
+              - OPERATION_IN_PROGRESS
+              - VERSION_CONFLICT
+              - CAPACITY_BELOW_OCCUPIED
+              - TRIP_HAS_ACTIVE_BOOKINGS
+              - DUPLICATE_TRIP_OCCURRENCE
+              - HISTORICAL_CAPACITY_UNRESOLVED
+              - PUBLICATION_NOT_EDITABLE
+              - CONDITIONS_CHANGED
+              - BOOKING_CLOSED
+              - DRIVER_SCHEDULE_CONFLICT
+              - VEHICLE_SCHEDULE_CONFLICT
+              - VEHICLE_NOT_ELIGIBLE
+              - IDEMPOTENCY_KEY_EXPIRED
+              - IDEMPOTENCY_RESULT_UNAVAILABLE
+              - RESULT_UNKNOWN
+              - REPLACEMENT_NOT_ACTIVATABLE
+              - REPLACEMENT_ALREADY_OPEN
+      - if:
+          properties:
+            status:
+              const: 429
+        then:
+          properties:
+            code:
+              enum:
+              - RATE_LIMITED
+      - if:
+          properties:
+            status:
+              const: 500
+        then:
+          properties:
+            code:
+              enum:
+              - INTERNAL_ERROR
+      - if:
+          properties:
+            status:
+              const: 503
+        then:
+          properties:
+            code:
+              enum:
+              - TEMPORARILY_UNAVAILABLE
+              - OPERATION_IN_PROGRESS
+              - RESULT_UNKNOWN
+    PublishedRoutePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/PublishedRoute'
+            - $ref: '#/components/schemas/PublishedRouteOwner'
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    TripPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/TripInstance'
+            - $ref: '#/components/schemas/TripInstanceOwner'
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    BookingPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Booking'
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    DriverBookingPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DriverBooking'
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    CreatePublishedRouteRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - catalogRouteId
+      - origin
+      - destination
+      - recurring
+      - days
+      - departureLocalTime
+      - timeZoneId
+      - defaultCapacity
+      - defaultPricePerSeat
+      - defaultOperationalDurationMinutes
+      - defaultWaitMinutes
+      - pickupPoints
+      properties:
+        catalogRouteId:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogRouteId'
+          - type: 'null'
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        recurring:
+          type: boolean
+        days:
+          type: array
+          uniqueItems: true
+          maxItems: 7
+          items:
+            type: string
+            enum:
+            - MON
+            - TUE
+            - WED
+            - THU
+            - FRI
+            - SAT
+            - SUN
+        departureLocalTime:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        timeZoneId:
+          type: string
+          const: America/Mexico_City
+        defaultCapacity:
+          type: integer
+          minimum: 1
+          maximum: 4
+        defaultPricePerSeat:
+          $ref: '#/components/schemas/Money'
+        defaultOperationalDurationMinutes:
+          type: integer
+          minimum: 5
+          maximum: 240
+        defaultWaitMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10
+        pickupPoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/PickupPointInput'
+          minItems: 1
+          maxItems: 20
+      allOf:
+      - if:
+          properties:
+            recurring:
+              const: true
+        then:
+          properties:
+            days:
+              minItems: 1
+        else:
+          properties:
+            days:
+              maxItems: 0
+    UpdatePublishedRouteRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - expectedVersion
+      properties:
+        expectedVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Revision observada por cliente, requerida para edicion condicional.
+        recurring:
+          type: boolean
+        days:
+          type: array
+          uniqueItems: true
+          maxItems: 7
+          items:
+            type: string
+            enum:
+            - MON
+            - TUE
+            - WED
+            - THU
+            - FRI
+            - SAT
+            - SUN
+        departureLocalTime:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        defaultCapacity:
+          type: integer
+          minimum: 1
+          maximum: 4
+        defaultPricePerSeat:
+          $ref: '#/components/schemas/Money'
+        defaultOperationalDurationMinutes:
+          type: integer
+          minimum: 5
+          maximum: 240
+        defaultWaitMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10
+      minProperties: 2
+    CreateTripInstanceRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - serviceDate
+      - departureLocalTime
+      - capacity
+      - operationalDurationMinutes
+      - waitMinutes
+      - pricePerSeat
+      - vehicleId
+      - pickupPointIds
+      - mode
+      properties:
+        serviceDate:
+          type: string
+          format: date
+        departureLocalTime:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 4
+        operationalDurationMinutes:
+          type: integer
+          minimum: 5
+          maximum: 240
+        waitMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10
+        pricePerSeat:
+          $ref: '#/components/schemas/Money'
+        vehicleId:
+          $ref: '#/components/schemas/ResourceId'
+        pickupPointIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResourceId'
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+        mode:
+          type: string
+          enum:
+          - SCHEDULED
+          - PREPARED
+        replacesTripInstanceId:
+          $ref: '#/components/schemas/ResourceId'
+      allOf:
+      - if:
+          properties:
+            mode:
+              const: PREPARED
+        then:
+          required:
+          - replacesTripInstanceId
+        else:
+          not:
+            required:
+            - replacesTripInstanceId
+    UpdateTripInstanceRequest:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          expectedVersion:
+            type: integer
+            minimum: 1
+            maximum: 9007199254740991
+            description: Revision observada por cliente, requerida para edicion condicional.
+          serviceDate:
+            type: string
+            format: date
+          departureLocalTime:
+            type: string
+            pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+          capacity:
+            type: integer
+            minimum: 1
+            maximum: 4
+          operationalDurationMinutes:
+            type: integer
+            minimum: 5
+            maximum: 240
+          waitMinutes:
+            type: integer
+            minimum: 0
+            maximum: 10
+          pricePerSeat:
+            $ref: '#/components/schemas/Money'
+          vehicleId:
+            $ref: '#/components/schemas/ResourceId'
+          pickupPointIds:
+            type: array
+            items:
+              $ref: '#/components/schemas/ResourceId'
+            minItems: 1
+            maxItems: 20
+            uniqueItems: true
+          command:
+            type: string
+            const: EDIT
+        required:
+        - expectedVersion
+        - command
+        minProperties: 3
+      - type: object
+        additionalProperties: false
+        properties:
+          expectedVersion:
+            type: integer
+            minimum: 1
+            maximum: 9007199254740991
+          command:
+            type: string
+            const: ACTIVATE
+        required:
+        - expectedVersion
+        - command
+      - type: object
+        additionalProperties: false
+        properties:
+          expectedVersion:
+            type: integer
+            minimum: 1
+            maximum: 9007199254740991
+          command:
+            type: string
+            const: DISCARD
+        required:
+        - expectedVersion
+        - command
+      description: Commands ACTIVATE/DISCARD and PREPARED are proposed. Revalidate linked original and resource
+        guards, never reactivate cancelled original.
+    Money:
+      type: object
+      additionalProperties: false
+      properties:
+        amountMinor:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        currency:
+          type: string
+          const: MXN
+      required:
+      - amountMinor
+      - currency
+    TotalMoney:
+      type: object
+      additionalProperties: false
+      properties:
+        amountMinor:
+          type: integer
+          minimum: 0
+          maximum: 40000
+        currency:
+          type: string
+          const: MXN
+      required:
+      - amountMinor
+      - currency
+    PickupPointInput:
+      type: object
+      additionalProperties: false
+      properties:
+        location:
+          $ref: '#/components/schemas/Location'
+        order:
+          type: integer
+          minimum: 0
+          maximum: 19
+      required:
+      - location
+      - order
+    PickupPoint:
+      type: object
+      additionalProperties: false
+      properties:
+        pickupPointId:
+          $ref: '#/components/schemas/ResourceId'
+        location:
+          $ref: '#/components/schemas/Location'
+        order:
+          type: integer
+          minimum: 0
+          maximum: 19
+      required:
+      - pickupPointId
+      - location
+      - order
+    DriverPublic:
+      type: object
+      additionalProperties: false
+      properties:
+        driverPublicId:
+          $ref: '#/components/schemas/ResourceId'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        rating:
+          type: number
+          minimum: 0
+          maximum: 5
+      required:
+      - driverPublicId
+      - displayName
+    VehiclePublic:
+      type: object
+      additionalProperties: false
+      properties:
+        vehiclePublicId:
+          $ref: '#/components/schemas/ResourceId'
+        make:
+          type: string
+          minLength: 1
+          maxLength: 80
+        model:
+          type: string
+          minLength: 1
+          maxLength: 80
+        color:
+          type: string
+          minLength: 1
+          maxLength: 60
+        enabledPassengerSeats:
+          type: integer
+          minimum: 1
+          maximum: 4
+      required:
+      - vehiclePublicId
+      - make
+      - model
+      - color
+      - enabledPassengerSeats
+    PublishedRouteOwner:
+      type: object
+      additionalProperties: false
+      required:
+      - publishedRouteId
+      - catalogRouteId
+      - origin
+      - destination
+      - recurring
+      - days
+      - departureLocalTime
+      - timeZoneId
+      - defaultCapacity
+      - status
+      - version
+      - defaultPricePerSeat
+      - defaultOperationalDurationMinutes
+      - defaultWaitMinutes
+      - pickupPoints
+      - projection
+      - editableFields
+      properties:
+        publishedRouteId:
+          $ref: '#/components/schemas/ResourceId'
+        catalogRouteId:
+          anyOf:
+          - $ref: '#/components/schemas/CatalogRouteId'
+          - type: 'null'
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        recurring:
+          type: boolean
+        days:
+          type: array
+          uniqueItems: true
+          maxItems: 7
+          items:
+            type: string
+            enum:
+            - MON
+            - TUE
+            - WED
+            - THU
+            - FRI
+            - SAT
+            - SUN
+        departureLocalTime:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        defaultCapacity:
+          type: integer
+          minimum: 1
+          maximum: 4
+        status:
+          type: string
+          enum:
+          - PUBLISHED
+          - INACTIVE
+        timeZoneId:
+          type: string
+          const: America/Mexico_City
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Revision del recurso asignada por servidor; aumenta con cada mutacion relevante.
+        defaultPricePerSeat:
+          $ref: '#/components/schemas/Money'
+        defaultOperationalDurationMinutes:
+          type: integer
+          minimum: 5
+          maximum: 240
+        defaultWaitMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10
+        pickupPoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/PickupPoint'
+          minItems: 1
+          maxItems: 20
+        projection:
+          type: string
+          const: OWNER
+        editableFields:
+          type: array
+          items:
+            type: string
+            enum:
+            - recurring
+            - days
+            - departureLocalTime
+            - defaultCapacity
+            - defaultPricePerSeat
+            - defaultOperationalDurationMinutes
+            - defaultWaitMinutes
+          minItems: 0
+          maxItems: 7
+      allOf:
+      - if:
+          properties:
+            recurring:
+              const: true
+        then:
+          properties:
+            days:
+              minItems: 1
+        else:
+          properties:
+            days:
+              maxItems: 0
+      description: Visible authenticated projection; no private owner or vehicle fields.
+    TripInstanceOwner:
+      type: object
+      additionalProperties: false
+      required:
+      - tripInstanceId
+      - publishedRouteId
+      - serviceDate
+      - departureAtUtc
+      - timeZoneId
+      - capacity
+      - availableSeats
+      - status
+      - bookingEnabled
+      - version
+      - departureLocalTime
+      - operationalDurationMinutes
+      - waitMinutes
+      - pricePerSeat
+      - occupiedSeats
+      - conditionsVersion
+      - origin
+      - destination
+      - pickupPoints
+      - driver
+      - vehicle
+      - bookingDisabledReason
+      - projection
+      properties:
+        tripInstanceId:
+          $ref: '#/components/schemas/ResourceId'
+        publishedRouteId:
+          $ref: '#/components/schemas/ResourceId'
+        serviceDate:
+          type: string
+          format: date
+        departureAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 4
+        availableSeats:
+          type: integer
+          minimum: 0
+          maximum: 4
+        status:
+          type: string
+          enum:
+          - SCHEDULED
+          - CANCELLED
+          - COMPLETED
+          - PREPARED
+          - DISCARDED
+        bookingEnabled:
+          type: boolean
+          description: Valor derivado por servidor; false si no se ha conciliado la capacidad histórica o no se
+            permite reservar.
+        timeZoneId:
+          type: string
+          const: America/Mexico_City
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Revision del recurso asignada por servidor; aumenta con cada mutacion relevante.
+        departureLocalTime:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        operationalDurationMinutes:
+          type: integer
+          minimum: 5
+          maximum: 240
+        waitMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10
+        pricePerSeat:
+          $ref: '#/components/schemas/Money'
+        occupiedSeats:
+          type: integer
+          minimum: 0
+          maximum: 4
+        conditionsVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        pickupPoints:
+          type: array
+          items:
+            $ref: '#/components/schemas/PickupPoint'
+          minItems: 1
+          maxItems: 20
+        driver:
+          $ref: '#/components/schemas/DriverPublic'
+        vehicle:
+          $ref: '#/components/schemas/VehiclePublic'
+        estimatedArrivalAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        bookingDisabledReason:
+          type: string
+          enum:
+          - NONE
+          - NO_SEATS
+          - BOOKING_CLOSED
+          - OUTSIDE_HORIZON
+          - CANCELLED
+          - COMPLETED
+          - PREPARED
+          - DISCARDED
+          - NOT_ELIGIBLE
+          - HISTORICAL_CAPACITY_UNRESOLVED
+        projection:
+          type: string
+          const: OWNER
+        replacesTripInstanceId:
+          $ref: '#/components/schemas/ResourceId'
+      description: Owner-only projection; PREPARED/DISCARDED and resource-claim semantics are candidates, not approved
+        implementation.
+      allOf:
+      - if:
+          properties:
+            status:
+              enum:
+              - CANCELLED
+              - COMPLETED
+              - PREPARED
+              - DISCARDED
+        then:
+          properties:
+            bookingEnabled:
+              const: false
+      - if:
+          properties:
+            bookingEnabled:
+              const: true
+        then:
+          properties:
+            status:
+              const: SCHEDULED
+            availableSeats:
+              type: integer
+              minimum: 1
+              maximum: 4
+            bookingDisabledReason:
+              const: NONE
+        else:
+          properties:
+            bookingDisabledReason:
+              not:
+                const: NONE
+      - if:
+          properties:
+            status:
+              const: PREPARED
+        then:
+          required:
+          - replacesTripInstanceId
+          properties:
+            occupiedSeats:
+              const: 0
+    AcceptedConditions:
+      type: object
+      additionalProperties: false
+      properties:
+        conditionsVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        departureAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        origin:
+          $ref: '#/components/schemas/Location'
+        destination:
+          $ref: '#/components/schemas/Location'
+        pickupPoint:
+          $ref: '#/components/schemas/PickupPoint'
+        pricePerSeat:
+          $ref: '#/components/schemas/Money'
+        total:
+          $ref: '#/components/schemas/TotalMoney'
+        seats:
+          type: integer
+          minimum: 1
+          maximum: 4
+        driver:
+          $ref: '#/components/schemas/DriverPublic'
+        vehicle:
+          $ref: '#/components/schemas/VehiclePublic'
+        acceptedAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+      required:
+      - conditionsVersion
+      - departureAtUtc
+      - origin
+      - destination
+      - pickupPoint
+      - pricePerSeat
+      - total
+      - seats
+      - driver
+      - vehicle
+      - acceptedAtUtc
+      description: Immutable minimized accepted snapshot; server computes total; retention and post-cancellation
+        access subject to privacy/DELETE-001. No plate or contacts.
+    CancelTripRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        expectedVersion:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        reasonCode:
+          type: string
+          enum:
+          - DRIVER_UNAVAILABLE
+          - VEHICLE_UNAVAILABLE
+          - RESCHEDULE
+          - OTHER
+        replacementTripInstanceId:
+          $ref: '#/components/schemas/ResourceId'
+      required:
+      - expectedVersion
+      - reasonCode
+      description: Reason catalogue candidate; replacement linkage required when RESCHEDULE, forbidden otherwise.
+      allOf:
+      - if:
+          properties:
+            reasonCode:
+              const: RESCHEDULE
+        then:
+          required:
+          - replacementTripInstanceId
+        else:
+          not:
+            required:
+            - replacementTripInstanceId
+    CancelTripResult:
+      type: object
+      additionalProperties: false
+      properties:
+        tripInstanceId:
+          $ref: '#/components/schemas/ResourceId'
+        status:
+          type: string
+          const: CANCELLED
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        cancelledAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        reasonCode:
+          type: string
+          enum:
+          - DRIVER_UNAVAILABLE
+          - VEHICLE_UNAVAILABLE
+          - RESCHEDULE
+          - OTHER
+        cancelledBookings:
+          type: integer
+          minimum: 0
+          maximum: 4
+        eventsRecorded:
+          type: integer
+          minimum: 0
+          maximum: 4
+      required:
+      - tripInstanceId
+      - status
+      - version
+      - cancelledAtUtc
+      - reasonCode
+      - cancelledBookings
+      - eventsRecorded
+      description: Durable recorded events, not notification delivery. Count and snapshot consistency enforced server-side.
+    IdempotencyIssueRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        intentId:
+          type: string
+          format: uuid
+        operation:
+          type: string
+          enum:
+          - CREATE_PUBLICATION
+          - UPDATE_PUBLICATION
+          - CREATE_TRIP
+          - UPDATE_TRIP
+          - CREATE_BOOKING
+          - CANCEL_BOOKING
+          - CANCEL_TRIP
+        resourceId:
+          $ref: '#/components/schemas/ResourceId'
+        fingerprint:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      required:
+      - intentId
+      - operation
+      - fingerprint
+      allOf:
+      - if:
+          properties:
+            operation:
+              const: CREATE_PUBLICATION
+        then:
+          not:
+            required:
+            - resourceId
+        else:
+          required:
+          - resourceId
+    IdempotencyIssueResult:
+      type: object
+      additionalProperties: false
+      properties:
+        intentId:
+          type: string
+          format: uuid
+        idempotencyKey:
+          type: string
+          minLength: 32
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: Opaque server-issued authenticated credential; never logged. Format/size and signing mechanism
+            pending security review.
+        issuedAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+        admissionExpiresAtUtc:
+          type: string
+          format: date-time
+          pattern: Z$
+      required:
+      - intentId
+      - idempotencyKey
+      - issuedAtUtc
+      - admissionExpiresAtUtc
+  responses:
+    Error400:
+      description: Datos inválidos
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Problem'
+            - properties:
+                status:
+                  const: 400
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+    Error401:
+      description: JWT ausente, inválido, expirado o revocado
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Problem'
+            - properties:
+                status:
+                  const: 401
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+    Error403:
+      description: Actor autenticado sin capacidad para la operación
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Problem'
+            - properties:
+                status:
+                  const: 403
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+    Error404:
+      description: Recurso inexistente o ajeno no visible
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Problem'
+            - properties:
+                status:
+                  const: 404
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+    Error409:
+      description: Conflicto de negocio o idempotencia
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Problem'
+            - properties:
+                status:
+                  const: 409
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+    Error429:
+      description: Límite de solicitudes
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Problem'
+            - properties:
+                status:
+                  const: 429
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Segundos sugeridos antes de reintentar, cuando corresponda.
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+    Error500:
+      description: Error interno genérico
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Problem'
+            - properties:
+                status:
+                  const: 500
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+    Error503:
+      description: Servicio temporalmente no disponible o resultado de commit por resolver
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/Problem'
+            - properties:
+                status:
+                  const: 503
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 1
+          description: Segundos sugeridos antes de reintentar, cuando corresponda.
+        Cache-Control:
+          schema:
+            type: string
+            const: no-store
+x-review: CANDIDATE_PENDING_JOINT_TECHNICAL_APPROVAL
+x-official-acceptance: NOT_RUN
+x-gate-sdd-1: NOT_APPROVED
+x-policy:
+  capacity:
+    minimum: 1
+    maximum: 4
+    vehicleEligibility: server
+  pricePerSeatMinor:
+    minimum: 0
+    maximum: 10000
+    currency: MXN
+  durationMinutes:
+    minimum: 5
+    maximum: 240
+  waitMinutesMaximum: 10
+  scheduleMarginMinutes: 15
+  bookingHorizonDays: 30
+  recurrenceHorizonDays: 30
+  bookingClosesMinutesBeforeDeparture: 10
+  idempotencyAdmissionHours: 24
+  resultRecoveryDaysFromTerminal: 7
+  markerMinimumDaysFromLaterOfAdmissionExpiryAndTerminal: 30
+  purgeUnresolved: false
+  automaticReissueOnUncertainty: false
+x-pending-decisions:
+- C01-C10 joint technical review
+- C08 signature, custody, rotation, revocation, retention and Kotlin/C# canonicalization
+- C10 privacy and DELETE-001 retention; full plate excluded until authorized
+- Duration source and relation to wait; minimum wait 0 proposed
+- Capacity as material condition; horizon boundary and eligible zones
+- PREPARED lifecycle, expiry and resource claim policy; cancellation reason catalogue
+- No connected writes until module-specific conditions are met

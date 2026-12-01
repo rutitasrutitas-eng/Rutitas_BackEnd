@@ -1,0 +1,6 @@
+﻿"Suite","Total","Passed","Failed","NotExecuted","NewMaps","Historical","LinesCovered","LinesValid","LineCoverage","BranchesCovered","BranchesValid","BranchCoverage","CoverageCopies","UniqueCoverage"
+"Rutitas.ArchitectureTests","2","2","0","0","0","2","0","144","0.00%","0","44","0.00%","2","1"
+"Rutitas.ContractTests","9","9","0","0","0","9","0","3414","0.00%","0","999","0.00%","2","1"
+"Rutitas.SecurityTests","26","26","0","0","0","26","812","7126","11.39%","133","1569","8.47%","2","1"
+"Rutitas.UnitTests","74","74","0","0","36","38","714","3414","20.91%","178","999","17.81%","2","1"
+"Rutitas.IntegrationTests","189","189","0","0","94","95","2655","3414","77.76%","550","999","55.05%","2","1"

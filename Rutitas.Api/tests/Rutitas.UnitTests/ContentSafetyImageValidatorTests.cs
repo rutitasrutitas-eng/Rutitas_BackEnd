@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Rutitas.UnitTests;
 
+[Collection("Content Safety Exclusive Concurrency")]
 public sealed class ContentSafetyImageValidatorTests
 {
     private readonly SkiaImageContentValidator _validator =
