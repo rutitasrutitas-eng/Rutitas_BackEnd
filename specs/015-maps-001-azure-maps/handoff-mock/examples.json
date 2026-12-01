@@ -1,0 +1,125 @@
+{
+  "description": "Synthetic illustrative examples, not HTTP captures",
+  "search": {
+    "method": "GET",
+    "path": "/api/v1/maps/search?q=MOCK&limit=1",
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "providerId": "mock-001",
+          "label": "MOCK - Punto A",
+          "formattedAddress": "Direccion sintetica A",
+          "position": {
+            "latitude": 20,
+            "longitude": -99
+          },
+          "countryCode": "MX",
+          "resultType": "mock"
+        }
+      ],
+      "provider": "mock"
+    }
+  },
+  "geocode": {
+    "method": "GET",
+    "path": "/api/v1/maps/geocode?address=Direccion%20sintetica%20A",
+    "status": 200,
+    "response": {
+      "providerId": "mock-001",
+      "label": "MOCK - Punto A",
+      "formattedAddress": "Direccion sintetica A",
+      "position": {
+        "latitude": 20,
+        "longitude": -99
+      },
+      "countryCode": "MX",
+      "resultType": "mock"
+    }
+  },
+  "reverseGeocode": {
+    "method": "GET",
+    "path": "/api/v1/maps/reverse-geocode?latitude=20.01&longitude=-99.01",
+    "status": 200,
+    "response": {
+      "providerId": "mock-002",
+      "label": "MOCK - Punto B",
+      "formattedAddress": "Direccion sintetica B",
+      "position": {
+        "latitude": 20.01,
+        "longitude": -99.01
+      },
+      "countryCode": "MX",
+      "resultType": "mock"
+    }
+  },
+  "directions": {
+    "method": "POST",
+    "path": "/api/v1/maps/directions",
+    "request": {
+      "origin": {
+        "latitude": 20,
+        "longitude": -99
+      },
+      "destination": {
+        "latitude": 20.02,
+        "longitude": -99.02
+      },
+      "waypoints": [
+        {
+          "latitude": 20.01,
+          "longitude": -99.01
+        }
+      ],
+      "travelMode": "driving"
+    },
+    "status": 200,
+    "response": {
+      "origin": {
+        "latitude": 20,
+        "longitude": -99
+      },
+      "destination": {
+        "latitude": 20.02,
+        "longitude": -99.02
+      },
+      "distanceMeters": 3662,
+      "durationSeconds": 330,
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -99,
+            20
+          ],
+          [
+            -99.01,
+            20.01
+          ],
+          [
+            -99.02,
+            20.02
+          ]
+        ]
+      },
+      "provider": "mock",
+      "calculatedAtUtc": "2026-11-27T00:00:00Z"
+    }
+  },
+  "error": {
+    "status": 400,
+    "response": {
+      "title": "Invalid maps request.",
+      "status": 400
+    }
+  },
+  "searchEmpty": {
+    "method": "GET",
+    "path": "/api/v1/maps/search?q=SYNTHETIC-NOT-FOUND",
+    "status": 200,
+    "response": {
+      "provider": "mock",
+      "items": []
+    }
+  }
+}
