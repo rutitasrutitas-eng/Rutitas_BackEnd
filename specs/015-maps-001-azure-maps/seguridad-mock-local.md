@@ -126,3 +126,19 @@ Consultar [matriz de verificacion local](evidencias/mock-2026-11-27/matriz-prueb
 - Pendiente revision independiente de seguridad y CI.
 - Sin consumo Azure ni despliegues.
 - Merge condicionado a las autorizaciones de coordinacion.
+
+
+## ULISES-001 — correccion de logging (candidata)
+
+- Eliminados ambos filtros globales LogLevel.None de MapsRegistration.
+- Redaccion previa a los sinks de eventos 1, 2 y 16 de Hosting.Diagnostics; otros eventos y categorias mantienen niveles y proveedores. Sin URL cruda, query, cabeceras ni cuerpo en esos eventos. HTTP logging opcional configurado solo para metodo, codigo y duracion.
+- Auditoria HTTP estructurada para todos los modulos con plantilla de ruta, estado, traceId del servidor y duracion; errores de pipeline conservan tipo, no mensaje. Se mantiene el comportamiento de excepciones de la aplicacion.
+- Dos pruebas adicionales sobre el host real de pruebas, captura de mensajes, campos y scopes; espera acotada de eventos de finalizacion antes de verificar la captura; regresion de las cinco suites.
+- Alcance: proveedores ILogger y configuracion actual de nivel Information/Warning; no certifica logging Debug/Trace, proxies, DiagnosticSource, OpenTelemetry, agentes, otras configuraciones o destinos externos. Revisar esos limites antes de despliegue.
+- MAPS Mock deshabilitado por defecto y Testing solamente; sin cambios en Program.cs, DELETE-001, contratos, autentificacion o proveedores. Dictamen Ulises pendiente. Sin merge ni despliegue.
+
+- Rutitas.ArchitectureTests: 2/2 PASS; TRX SHA256 F6E56CB7781D06BD8AFDA01A654C0739B70E9A96406A304B9549694A0F57FA8D
+- Rutitas.ContractTests: 9/9 PASS; TRX SHA256 9C9EA14F53FC7AE7EA1089A33956035857C766AA56BAE30B03869D042661D27A
+- Rutitas.IntegrationTests: 192/192 PASS; TRX SHA256 51F6A858EB6DE0460864F5FDCE825B24D72F6D3EE512671EA30293CE33F68ED2
+- Rutitas.SecurityTests: 26/26 PASS; TRX SHA256 E262DE0AF22F1BA5508A63295640D3112D8B449204C3B1814AF746FEAFAE8A44
+- Rutitas.UnitTests: 74/74 PASS; TRX SHA256 55B5CBA805C4C2510204171DBD1CF357CDFE3DBE77FFBB9CB040E49672E77835
