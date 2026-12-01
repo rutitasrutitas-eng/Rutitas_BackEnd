@@ -14,18 +14,14 @@ public static class MapsRegistration
 
         services.AddSingleton<MapsRuntime>();
 
-        // Hosting request-start/finish logs may contain raw query strings.
-        // Category filters apply to the host, not only to MAPS requests.
-        services.AddLogging(logging =>
-        {
-            logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None);
-            logging.AddFilter("Microsoft.AspNetCore.HttpLogging", LogLevel.None);
-        });
+        MapsPrivacyLoggerFactory.Add(services);
     }
 
     public static void Use(
         WebApplication app)
     {
+        MapsPrivacyLoggerFactory.Use(app);
+
         app.UseWhen(
             context => context.Request.Path
                 .StartsWithSegments("/api/v1/maps"),
