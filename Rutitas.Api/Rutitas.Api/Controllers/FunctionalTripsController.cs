@@ -13,6 +13,7 @@ using Rutitas.Application.RecurringPublications;
 using Rutitas.Infrastructure.Repositories;
 using Rutitas.Domain.Entities;
 using Rutitas.Domain.RecurringTrips;
+using Rutitas.Domain.RecurringBookings;
 
 namespace Rutitas.Api.Controllers;
 
@@ -229,8 +230,8 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
         var current=await OwnedTrip(actor,resource,s,ct);
         if(current.Version!=input.ExpectedVersion) throw new PublicationRuleException("VERSION_CONFLICT",409);
         if(current.Version>=MaxVersion||current.ConditionsVersion>=MaxVersion) throw new PublicationRuleException("VERSION_CONFLICT",409);
-        // This increment does not yet have the booking store: never pretend occupied seats were cancelled.
-        if(current.Occupied!=0) throw new PublicationRuleException("TRIP_HAS_ACTIVE_BOOKINGS",409);
+        // Active bookings block material edits; cancellation reconciles actual rows in the transaction.
+        if(current.Occupied!=0 && input.Command!="CANCEL") throw new PublicationRuleException("TRIP_HAS_ACTIVE_BOOKINGS",409);
         TripInput? edit=input.Command=="EDIT"?EditInput(current,input.Fields):null;
         var vehicles=new List<string>{current.VehicleId}; if(edit is not null) vehicles.Add(edit.VehicleId);
         TripRow? linked=null;
@@ -256,9 +257,11 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
                     var proposed=await Revalidate(linked,EditInput(linked,JsonSerializer.SerializeToElement(new{})),s,ct);await CheckSchedule(proposed,s,ct,current.Id);
                 }
                 else await RequireNoOpenReplacement(current,s,ct);
-                changed=current with{Status="CANCELLED",Version=current.Version+1,CancelledAt=now,CancelReason=input.Reason,Replacement=linked?.Id};
+                var active=await ActiveBookings(current,s,ct);
+                changed=current with{Status="CANCELLED",Occupied=0,Version=current.Version+1,CancelledAt=now,CancelReason=input.Reason,Replacement=linked?.Id};
                 await Replace(current,changed,s,ct);
-                return new{tripInstanceId=changed.Id,status=changed.Status,version=changed.Version,cancelledAtUtc=now.UtcDateTime,reasonCode=input.Reason,cancelledBookings=0,eventsRecorded=0};
+                foreach(var booking in active) await MarkCancelled(booking,now,input.Reason!,s,ct);
+                return new{tripInstanceId=changed.Id,status=changed.Status,version=changed.Version,cancelledAtUtc=now.UtcDateTime,reasonCode=input.Reason,cancelledBookings=active.Length,eventsRecorded=active.Length};
             case "ACTIVATE":
                 if(current.Status!="PREPARED"||linked is null||linked.Status!="CANCELLED"||linked.Replacement!=current.Id||linked.CancelReason!="RESCHEDULE"||linked.Publication!=current.Publication||current.PreparedAt is null||now>=current.PreparedAt.Value.AddDays(1)) throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE",409);
                 changed=await Revalidate(current,EditInput(current,JsonSerializer.SerializeToElement(new{})),s,ct);await CheckSchedule(changed,s,ct);
@@ -298,6 +301,120 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
     [HttpPost("api/v1/published-routes/{publishedRouteId}/trips")]
     public Task<IActionResult> Create(string publishedRouteId,CancellationToken ct)=>Mutate("CREATE_TRIP",publishedRouteId,ct);
 
+
+    private sealed record AcceptedSnapshot(long ConditionsVersion, DateTime DepartureAtUtc, PublicationLocation Origin,
+        PublicationLocation Destination, PublicationPickupPoint PickupPoint, PublicationMoney PricePerSeat,
+        PublicationMoney Total, int Seats, DriverProjection Driver, IsolatedTripVehicle Vehicle, DateTime AcceptedAtUtc);
+    private sealed record DriverProjection(string DriverPublicId,string DisplayName);
+    private sealed record BookingRow(string Id,string Trip,string Passenger,int Seats,string Status,DateTime CreatedAtUtc,
+        DateTime? CancelledAtUtc,AcceptedSnapshot AcceptedConditions);
+    private IMongoCollection<BsonDocument> Bookings => database.GetCollection<BsonDocument>("functionalBookings").WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary).WithWriteConcern(WriteConcern.WMajority);
+    private IMongoCollection<BsonDocument> BookingEvents => database.GetCollection<BsonDocument>("functionalBookingEvents").WithWriteConcern(WriteConcern.WMajority);
+    private static BsonDocument EncodeBooking(BookingRow b)=>new(){{"_id",b.Id},{"trip",b.Trip},{"passenger",b.Passenger},{"status",b.Status},{"payload",JsonSerializer.Serialize(b,JsonOptions)}};
+    private static BookingRow DecodeBooking(BsonDocument row)
+    {
+        var b=JsonSerializer.Deserialize<BookingRow>(row["payload"].AsString,JsonOptions)??throw new InvalidOperationException("Invalid booking.");
+        if(b.Id!=row["_id"].AsString||b.Trip!=row["trip"].AsString||b.Passenger!=row["passenger"].AsString||b.Status!=row["status"].AsString||b.Status is not ("CONFIRMED" or "CANCELLED")||b.Seats is <1 or >4||b.AcceptedConditions.Seats!=b.Seats||(b.Status=="CONFIRMED")!=(b.CancelledAtUtc is null)) throw new InvalidOperationException("Inconsistent booking.");
+        return b;
+    }
+    private static object PassengerView(BookingRow b)=>new{bookingId=b.Id,tripInstanceId=b.Trip,seats=b.Seats,status=b.Status,createdAtUtc=b.CreatedAtUtc,cancelledAtUtc=b.CancelledAtUtc,acceptedConditions=b.AcceptedConditions};
+    private object DriverView(BookingRow b)
+    {
+        var fields=new Dictionary<string,object?>{{"bookingId",b.Id},{"tripInstanceId",b.Trip},{"seats",b.Seats},{"status",b.Status},{"createdAtUtc",b.CreatedAtUtc},{"cancelledAtUtc",b.CancelledAtUtc}};
+        if(b.Status=="CONFIRMED")
+        {
+            if(!policy.IsActive(b.Passenger)) throw new PublicationRuleException("TEMPORARILY_UNAVAILABLE",503);
+            fields["passengerId"]=b.Passenger;fields["pickupPointId"]=b.AcceptedConditions.PickupPoint.PickupPointId;
+        }
+        return fields;
+    }
+    private static CandidateBookingRequest ParseBooking(byte[] body)
+    {
+        using var doc=JsonDocument.Parse(body,new JsonDocumentOptions{MaxDepth=4});var root=doc.RootElement;
+        if(root.ValueKind!=JsonValueKind.Object||root.EnumerateObject().Count()!=3||!root.TryGetProperty("seats",out var seats)||seats.ValueKind!=JsonValueKind.Number||!seats.TryGetInt32(out var n)||n is <1 or >4||!root.TryGetProperty("pickupPointId",out var p)||p.ValueKind!=JsonValueKind.String||!TripScheduleRules.ValidId(p.GetString())||!root.TryGetProperty("acceptedConditionsVersion",out var v)||v.ValueKind!=JsonValueKind.Number||!v.TryGetInt64(out var version)||version<1||version>MaxVersion) throw new ArgumentException();
+        return new(n,p.GetString()!,version);
+    }
+    private async Task<TripRow> FindTrip(string id,IClientSessionHandle? session,CancellationToken ct)
+    {
+        var f=new BsonDocument("_id",id);var row=session is null?await Trips.Find(f).FirstOrDefaultAsync(ct):await Trips.Find(session,f).FirstOrDefaultAsync(ct);
+        return row is null?throw new PublicationRuleException("NOT_FOUND",404):Decode(row);
+    }
+    private async Task<BookingRow[]> ActiveBookings(TripRow trip,IClientSessionHandle s,CancellationToken ct)
+    {
+        var rows=await Bookings.Find(s,new BsonDocument{{"trip",trip.Id},{"status","CONFIRMED"}}).Limit(5).ToListAsync(ct);
+        var active=rows.Select(DecodeBooking).ToArray();
+        if(active.Length>4||active.Sum(b=>b.Seats)!=trip.Occupied||active.Select(b=>b.Passenger).Distinct().Count()!=active.Length) throw new PublicationRuleException("HISTORICAL_CAPACITY_UNRESOLVED",409);
+        return active;
+    }
+    private BookingTripFacts Facts(TripRow t)=>new(t.Id,t.Owner,t.Status=="SCHEDULED",t.Departure,t.Capacity,t.Occupied,true,policy.IsActive(t.Owner)&&tripAuthority.Vehicle(t.Owner,t.VehicleId) is not null,t.ConditionsVersion,t.Price.AmountMinor,t.Pickups.Select(p=>p.PickupPointId).ToArray());
+    private static void RequireBookingDecision(CandidateReservationDecision d)
+    {
+        if(d==CandidateReservationDecision.Allowed)return;
+        throw d switch {
+            CandidateReservationDecision.InvalidRequest or CandidateReservationDecision.UnknownPickupPoint=>new PublicationRuleException("INVALID_REQUEST",400),
+            CandidateReservationDecision.NotFound=>new PublicationRuleException("NOT_FOUND",404),
+            CandidateReservationDecision.NotEligible=>new PublicationRuleException("FORBIDDEN",403),
+            CandidateReservationDecision.ConditionsChanged=>new PublicationRuleException("CONDITIONS_CHANGED",409),
+            CandidateReservationDecision.DuplicateActiveBooking=>new PublicationRuleException("DUPLICATE_ACTIVE_BOOKING",409),
+            CandidateReservationDecision.InsufficientSeats=>new PublicationRuleException("INSUFFICIENT_SEATS",409),
+            CandidateReservationDecision.BookingClosed=>new PublicationRuleException("BOOKING_CLOSED",409),
+            CandidateReservationDecision.HistoricalCapacityUnresolved=>new PublicationRuleException("HISTORICAL_CAPACITY_UNRESOLVED",409),
+            CandidateReservationDecision.AlreadyCancelled=>new PublicationRuleException("CANCELLATION_NOT_ALLOWED",409),
+            _=>new PublicationRuleException("TRIP_NOT_BOOKABLE",409)};
+    }
+    private async Task<object> ReserveBooking(string actor,string resource,CandidateBookingRequest request,IClientSessionHandle s,CancellationToken ct)
+    {
+        var t=await FindTrip(resource,s,ct);await Publication(actor,t.Publication,s,ct);
+        if(t.Owner!=actor&&t.Status is ("PREPARED" or "DISCARDED"))throw new PublicationRuleException("NOT_FOUND",404);
+        var active=await ActiveBookings(t,s,ct);var now=clock.GetUtcNow();
+        var plan=BookingRules.PlanReserve(actor,policy.IsActive(actor),Facts(t),request,active.Any(b=>b.Passenger==actor),now);RequireBookingDecision(plan.Decision);
+        if(t.Version>=MaxVersion)throw new PublicationRuleException("VERSION_CONFLICT",409);
+        var price=plan.PriceSnapshot!;var pickup=t.Pickups.Single(p=>p.PickupPointId==request.PickupPointId);
+        var b=new BookingRow(Guid.NewGuid().ToString("N"),t.Id,actor,request.Seats,"CONFIRMED",now.UtcDateTime,null,
+            new(t.ConditionsVersion,t.Departure.UtcDateTime,t.Origin,t.Destination,pickup,t.Price,new(price.TotalMinor,"MXN"),request.Seats,new(t.DriverPublicId,t.DriverName),t.Vehicle,now.UtcDateTime));
+        // The trip CAS serializes all capacity mutations. No business rejection after the first write.
+        await Replace(t,t with{Occupied=t.Occupied+request.Seats,Version=t.Version+1},s,ct);
+        await Bookings.InsertOneAsync(s,EncodeBooking(b),cancellationToken:ct);
+        return PassengerView(b);
+    }
+    private async Task MarkCancelled(BookingRow b,DateTimeOffset now,string reason,IClientSessionHandle s,CancellationToken ct)
+    {
+        var filter=new BsonDocument{{"_id",b.Id},{"passenger",b.Passenger},{"status","CONFIRMED"},{"payload",JsonSerializer.Serialize(b,JsonOptions)}};
+        var changed=b with{Status="CANCELLED",CancelledAtUtc=now.UtcDateTime};
+        var result=await Bookings.ReplaceOneAsync(s,filter,EncodeBooking(changed),cancellationToken:ct);
+        if(!result.IsAcknowledged||result.MatchedCount!=1)throw new InvalidOperationException("Booking CAS failed.");
+        await BookingEvents.InsertOneAsync(s,new BsonDocument{{"_id",b.Id+":cancelled"},{"booking",b.Id},{"trip",b.Trip},{"reason",reason},{"at",now.ToUnixTimeSeconds()}},cancellationToken:ct);
+    }
+    private async Task<object?> CancelBookingCore(string actor,string resource,IClientSessionHandle s,CancellationToken ct)
+    {
+        var row=await Bookings.Find(s,new BsonDocument{{"_id",resource},{"passenger",actor}}).FirstOrDefaultAsync(ct)??throw new PublicationRuleException("NOT_FOUND",404);
+        var b=DecodeBooking(row);var t=await FindTrip(b.Trip,s,ct);await ActiveBookings(t,s,ct);var now=clock.GetUtcNow();
+        var plan=BookingRules.PlanCancel(actor,policy.IsActive(actor),Facts(t),new(b.Id,b.Trip,b.Passenger,b.Status=="CONFIRMED"?CandidateBookingState.Confirmed:CandidateBookingState.Cancelled,b.Seats),now);
+        RequireBookingDecision(plan.Decision);if(t.Version>=MaxVersion)throw new PublicationRuleException("VERSION_CONFLICT",409);
+        await Replace(t,t with{Occupied=t.Occupied-plan.RestoreSeats,Version=t.Version+1},s,ct);await MarkCancelled(b,now,"PASSENGER_CANCELLED",s,ct);return null;
+    }
+    [HttpPost("api/v1/trips/{tripInstanceId}/bookings")]
+    public Task<IActionResult> Reserve(string tripInstanceId,CancellationToken ct)=>Mutate("CREATE_BOOKING",tripInstanceId,ct);
+    [HttpPost("api/v1/bookings/{bookingId}/cancel")]
+    public Task<IActionResult> CancelBooking(string bookingId,CancellationToken ct)=>Mutate("CANCEL_BOOKING",bookingId,ct);
+    [HttpGet("api/v1/bookings/me")]
+    public Task<IActionResult> MyBookings(int page=1,int pageSize=20,CancellationToken ct=default)=>Read(actor=>BookingPage(new BsonDocument("passenger",actor),false,page,pageSize,ct));
+    [HttpGet("api/v1/trips/{tripInstanceId}/bookings")]
+    public Task<IActionResult> DriverBookings(string tripInstanceId,int page=1,int pageSize=20,CancellationToken ct=default)=>Read(async actor=>
+    {
+        if(!TripScheduleRules.ValidId(tripInstanceId))throw new PublicationRuleException("INVALID_REQUEST",400);
+        var t=await FindTrip(tripInstanceId,null,ct);if(t.Owner!=actor)throw new PublicationRuleException("NOT_FOUND",404);
+        return await BookingPage(new BsonDocument("trip",tripInstanceId),true,page,pageSize,ct);
+    });
+    private async Task<object> BookingPage(BsonDocument filter,bool driver,int page,int pageSize,CancellationToken ct)
+    {
+        if(page<1||pageSize is <1 or >100)throw new PublicationRuleException("INVALID_REQUEST",400);
+        var rows=await Bookings.Find(filter).Limit(1001).ToListAsync(ct);if(rows.Count>1000)throw new InvalidOperationException("Bounded booking snapshot exceeded.");
+        var sorted=rows.Select(DecodeBooking).OrderByDescending(b=>b.CreatedAtUtc).ThenBy(b=>b.Id,StringComparer.Ordinal).ToArray();var skip=(long)(page-1)*pageSize;
+        var items=skip>=sorted.Length?Array.Empty<object>():sorted.Skip((int)skip).Take(pageSize).Select(b=>driver?DriverView(b):PassengerView(b)).ToArray();
+        return new{items,page,pageSize,total=sorted.Length,totalPages=(sorted.Length+pageSize-1)/pageSize};
+    }
+
     private async Task<IActionResult> Read(Func<string, Task<object>> action)
     {
         Response.Headers["Cache-Control"] = "no-store";
@@ -318,6 +435,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
     {
         Response.Headers["Idempotency-Replayed"] = replay ? "true" : "false";
         if (outcome.Code is not null) return Error(outcome.Status, outcome.Code);
+        if(outcome.Status==204)return NoContent();
         return new ContentResult { StatusCode = outcome.Status, ContentType = "application/json", Content = outcome.Payload };
     }
     private async Task<IActionResult> Mutate(string operation, string? resource, CancellationToken ct)
@@ -326,12 +444,12 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
         if (!environment.IsEnvironment("Testing")) return Error(503, "TEMPORARILY_UNAVAILABLE");
         var actor = Actor(); if (actor is null) return Error(401, "UNAUTHENTICATED");
         if (!policy.TryConsume(actor, clock.GetUtcNow())) return Error(429, "RATE_LIMITED");
-        if (Request.Query.Count != 0 || !string.Equals(Request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
+        if (Request.Query.Count != 0 || (operation!="CANCEL_BOOKING" && !string.Equals(Request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase)))
             return Error(400, "INVALID_REQUEST");
         if (!Request.Headers.TryGetValue("Idempotency-Key", out var keys) || keys.Count != 1 || keys[0] is not { Length: >= 32 and <= 2048 } credential)
             return Error(400, "INVALID_IDEMPOTENCY_KEY");
         if (Request.ContentLength > 65536) return Error(400, "LIMIT_EXCEEDED");
-        byte[] body; TripInput? input=null; ChangeInput? change=null; CommandBinding binding;
+        byte[]? body; TripInput? input=null; ChangeInput? change=null; CandidateBookingRequest? bookingInput=null; CommandBinding binding;
         try
         {
             using var bytes = new MemoryStream(); var buffer = new byte[4096];
@@ -342,8 +460,8 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
                 bytes.Write(buffer, 0, read);
             }
             body = bytes.ToArray();
-            _ = StrictUtf8.GetString(body);
-            if(operation=="CREATE_TRIP") input=Parse(body); else change=ParseChange(operation,body);
+            if(operation=="CANCEL_BOOKING") { if(body.Length!=0)return Error(400,"INVALID_REQUEST"); body=null; }
+            else { _ = StrictUtf8.GetString(body); if(operation=="CREATE_TRIP")input=Parse(body);else if(operation=="CREATE_BOOKING")bookingInput=ParseBooking(body);else change=ParseChange(operation,body); }
             binding = new(actor, "testing", operation, resource, CandidateCommandFingerprint.Compute(operation, resource, body));
             if (!CandidateKeyRules.ValidBinding(binding)) return Error(400, "INVALID_REQUEST");
         }
@@ -384,8 +502,8 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
                 Outcome value;
                 try
                 {
-                    var view = input is not null ? await CreateTrip(actor,resource!,input,s,token) : await ChangeTrip(actor,resource!,change!,s,token);
-                    value = new(input is not null?201:200,JsonSerializer.Serialize(view,JsonOptions),null);
+                    object? view = operation switch { "CREATE_BOOKING"=>await ReserveBooking(actor,resource!,bookingInput!,s,token), "CANCEL_BOOKING"=>await CancelBookingCore(actor,resource!,s,token), "CREATE_TRIP"=>await CreateTrip(actor,resource!,input!,s,token), _=>await ChangeTrip(actor,resource!,change!,s,token) };
+                    value = new(operation=="CANCEL_BOOKING"?204:operation is ("CREATE_TRIP" or "CREATE_BOOKING")?201:200,view is null?null:JsonSerializer.Serialize(view,JsonOptions),null);
                 }
                 catch (PublicationRuleException ex) when (ex.Status is 400 or 409)
                 { value = new(ex.Status, null, ex.Code); }

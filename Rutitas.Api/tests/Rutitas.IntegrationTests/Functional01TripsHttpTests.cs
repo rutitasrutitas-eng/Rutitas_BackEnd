@@ -45,17 +45,23 @@ public sealed class Functional01TripsHttpTests
         public bool KeyActive = true;
         public string ActiveKid => "lab-key";
         public byte[]? ResolveKey(string kid) => KeyActive && kid == ActiveKid ? key : null;
-        public bool IsActive(string actor) => Active && (actor is "actor-a" or "actor-b");
+        public bool IsActive(string actor) => Active && (actor is "actor-a" or "actor-b" or "actor-c");
         public int AccessStatus(CommandBinding b) => b.Operation switch
         {
             "CREATE_PUBLICATION" => IsActive(b.Account) ? 200 : 403,
             "UPDATE_PUBLICATION" or "CREATE_TRIP" => db.GetCollection<BsonDocument>("functionalPublications")
                 .Find(new BsonDocument { { "_id", b.ResourceId! }, { "ownerId", b.Account } }).Limit(1).FirstOrDefault() is not null ? 200 : 404,
             "UPDATE_TRIP" or "CANCEL_TRIP" => db.GetCollection<BsonDocument>("functionalTrips").Find(new BsonDocument{{"_id",b.ResourceId!},{"owner",b.Account}}).Limit(1).FirstOrDefault() is not null?200:404,
-            "CREATE_BOOKING" => b.ResourceId == "trip-a" ? 200 : 404,
-            "CANCEL_BOOKING" => b.ResourceId == "booking-a" && b.Account == "actor-a" ? 200 : 404,
+            "CREATE_BOOKING" => BookingScope(b.Account,b.ResourceId!) ? 200:404,
+            "CANCEL_BOOKING" => db.GetCollection<BsonDocument>("functionalBookings").Find(new BsonDocument{{"_id",b.ResourceId!},{"passenger",b.Account}}).Limit(1).FirstOrDefault() is not null?200:404,
             _ => 403
         };
+        private bool BookingScope(string actor,string id)
+        {
+            var row=db.GetCollection<BsonDocument>("functionalTrips").Find(new BsonDocument("_id",id)).Limit(1).FirstOrDefault();
+            if(row is null)return false;using var doc=JsonDocument.Parse(row["payload"].AsString);
+            return row["owner"].AsString==actor||doc.RootElement.GetProperty("status").GetString() is not ("PREPARED" or "DISCARDED");
+        }
         public Task<bool> IsActiveAsync(string actor, CancellationToken ct) => Task.FromResult(IsActive(actor));
         public Task<bool> CanViewAsync(string actor, PublishedRoute publication, CancellationToken ct) => Task.FromResult(IsActive(actor));
         public Task<bool> CanWriteAsync(string actor, PublishedRoute publication, CancellationToken ct) => Task.FromResult(IsActive(actor) && publication.OwnerId == actor);
@@ -110,12 +116,20 @@ public sealed class Functional01TripsHttpTests
         }
         public async Task<HttpResponseMessage> Change(string trip,string body,string key,bool cancel=false)
         { using var req=new HttpRequestMessage(cancel?HttpMethod.Post:HttpMethod.Patch,"/api/v1/trips/"+trip+(cancel?"/cancel":""));req.Headers.Add("Idempotency-Key",key);req.Content=new StringContent(body,Encoding.UTF8,"application/json");return await client.SendAsync(req); }
+        public IMongoCollection<BsonDocument> Bookings => db.GetCollection<BsonDocument>("functionalBookings");
+        public IMongoCollection<BsonDocument> Events => db.GetCollection<BsonDocument>("functionalBookingEvents");
+        public async Task<HttpResponseMessage> BookingWrite(string id,string? body,string key,bool cancel=false,AuthenticationHeaderValue? auth=null)
+        {
+            using var req=new HttpRequestMessage(HttpMethod.Post,cancel?"/api/v1/bookings/"+id+"/cancel":"/api/v1/trips/"+id+"/bookings");
+            req.Headers.Authorization=auth??client.DefaultRequestHeaders.Authorization;req.Headers.Add("Idempotency-Key",key);
+            if(body is not null)req.Content=new StringContent(body,Encoding.UTF8,"application/json");return await client.SendAsync(req);
+        }
         public Task<long> PublicationCount() => Publications.CountDocumentsAsync(new BsonDocument());
         public Task<long> ResultCount() => Results.CountDocumentsAsync(new BsonDocument());
-        public async Task<string> Issue(string operation, string? resource, string body, Guid? intent = null)
+        public async Task<string> Issue(string operation, string? resource, string? body, Guid? intent = null)
         {
             var request = new Dictionary<string, object> { ["intentId"] = intent ?? Guid.NewGuid(), ["operation"] = operation,
-                ["fingerprint"] = CandidateCommandFingerprint.Compute(operation, resource, Encoding.UTF8.GetBytes(body)) };
+                ["fingerprint"] = CandidateCommandFingerprint.Compute(operation, resource, body is null?null:Encoding.UTF8.GetBytes(body)) };
             if (resource is not null) request["resourceId"] = resource;
             using var response = await Post(JsonSerializer.Serialize(request));
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -152,6 +166,9 @@ public sealed class Functional01TripsHttpTests
             await db.CreateCollectionAsync("functionalTrips", cancellationToken:ct);
             await db.CreateCollectionAsync("functionalTripResults", cancellationToken:ct);
             await db.CreateCollectionAsync("functionalTripGuards", cancellationToken:ct);
+            await db.CreateCollectionAsync("functionalBookings", cancellationToken:ct);
+            await db.CreateCollectionAsync("functionalBookingEvents", cancellationToken:ct);
+            await db.GetCollection<BsonDocument>("functionalBookings").Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("trip").Ascending("passenger"),new CreateIndexOptions<BsonDocument>{Unique=true,PartialFilterExpression=new BsonDocument("status","CONFIRMED"),Name="unique_active_passenger_trip"}),cancellationToken:ct);
             await db.GetCollection<BsonDocument>("functionalTripGuards").InsertManyAsync(new[]{"driver:actor-a","driver:actor-b","vehicle:v1","vehicle:v2"}.Select(id=>new BsonDocument{{"_id",id},{"revision",0L}}),cancellationToken:ct);
             await db.GetCollection<BsonDocument>("functionalTrips").Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("publication").Ascending("departure"),new CreateIndexOptions{Unique=true}),cancellationToken:ct);
             var policy = new Policy(db); var clock = new Clock(); var jwtKey = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
@@ -326,12 +343,79 @@ public sealed class Functional01TripsHttpTests
         var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));var other=await Pub(lab,"actor-b");var bodyOther=Body(other.Pickup,"08:15","v2");var k=await lab.Issue("CREATE_TRIP",other.Id,bodyOther);using var created=await lab.TripWrite(other.Id,bodyOther,k);using var d=await Read(created,201);
         lab.Authenticate();lab.Time.Now=lab.Time.Now.AddMinutes(1);var body=Body(p.Pickup,"08:15","v2",mode:"PREPARED").Replace("\"original\"",JsonSerializer.Serialize(tr.Id));var key=await lab.Issue("CREATE_TRIP",p.Id,body);using var result=await lab.TripWrite(p.Id,body,key);await Problem(result,409,"VEHICLE_SCHEDULE_CONFLICT");
     });
-    [Fact] public Task ActiveSeatsBlockCancelAndEditUntilBookingIntegration()=>Run(async lab=>
+    [Fact] public Task InconsistentOccupiedSeatsBlockCancelAndEdit()=>Run(async lab=>
     {
         var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));var row=await lab.Trips.Find(new BsonDocument("_id",tr.Id)).SingleAsync();var payload=System.Text.Json.Nodes.JsonNode.Parse(row["payload"].AsString)!.AsObject();payload["occupied"]=1;await lab.Trips.UpdateOneAsync(new BsonDocument("_id",tr.Id),new BsonDocument("$set",new BsonDocument("payload",payload.ToJsonString())));
-        using var reject=await Change(lab,tr.Id,new{expectedVersion=1,reasonCode="OTHER"},true);await Problem(reject,409,"TRIP_HAS_ACTIVE_BOOKINGS");
+        using var reject=await Change(lab,tr.Id,new{expectedVersion=1,reasonCode="OTHER"},true);await Problem(reject,409,"HISTORICAL_CAPACITY_UNRESOLVED");
         using var edit=await Change(lab,tr.Id,new{command="EDIT",expectedVersion=1,capacity=2});await Problem(edit,409,"TRIP_HAS_ACTIVE_BOOKINGS");
     });
+
+    private static string BookingBody(string pickup,int seats=1,long conditions=1)=>JsonSerializer.Serialize(new{seats,pickupPointId=pickup,acceptedConditionsVersion=conditions});
+    private static async Task<string> Book(Lab lab,string trip,string pickup,string actor="actor-b",int seats=1)
+    {
+        lab.Authenticate(actor);lab.Time.Now=lab.Time.Now.AddMinutes(1);var body=BookingBody(pickup,seats);var key=await lab.Issue("CREATE_BOOKING",trip,body);
+        using var response=await lab.BookingWrite(trip,body,key);using var doc=await Read(response,201);return doc.RootElement.GetProperty("bookingId").GetString()!;
+    }
+    private static async Task VerifyBalance(Lab lab,string trip,int occupied,long version)
+    {
+        var row=await lab.Trips.Find(new BsonDocument("_id",trip)).SingleAsync();using var d=JsonDocument.Parse(row["payload"].AsString);Assert.Equal(occupied,d.RootElement.GetProperty("occupied").GetInt32());Assert.Equal(version,d.RootElement.GetProperty("version").GetInt64());Assert.Equal(1,d.RootElement.GetProperty("conditionsVersion").GetInt64());
+    }
+    [Fact] public Task BookingCreateReplayAndScopedRead()=>Run(async lab=>
+    {
+        var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));lab.Authenticate("actor-b");var body=BookingBody(p.Pickup,2);var key=await lab.Issue("CREATE_BOOKING",tr.Id,body);
+        using var first=await lab.BookingWrite(tr.Id,body,key);using var d=await Read(first,201);var id=d.RootElement.GetProperty("bookingId").GetString();var accepted=d.RootElement.GetProperty("acceptedConditions");Assert.Equal(2400,accepted.GetProperty("total").GetProperty("amountMinor").GetInt32());Assert.Equal(JsonValueKind.Null,d.RootElement.GetProperty("cancelledAtUtc").ValueKind);
+        using var replay=await lab.BookingWrite(tr.Id,body,key);using var r=await Read(replay,201);Assert.Equal("true",replay.Headers.GetValues("Idempotency-Replayed").Single());Assert.Equal(id,r.RootElement.GetProperty("bookingId").GetString());await VerifyBalance(lab,tr.Id,2,2);
+        using var mine=await lab.Client.GetAsync("/api/v1/bookings/me");using var m=await Read(mine,200);Assert.Equal(1,m.RootElement.GetProperty("total").GetInt32());
+        using var denied=await lab.Client.GetAsync("/api/v1/trips/"+tr.Id+"/bookings");await Problem(denied,404,"NOT_FOUND");lab.Authenticate("actor-a");using var driver=await lab.Client.GetAsync("/api/v1/trips/"+tr.Id+"/bookings");using var list=await Read(driver,200);Assert.Equal("actor-b",list.RootElement.GetProperty("items")[0].GetProperty("passengerId").GetString());
+        using var own=await lab.Client.GetAsync("/api/v1/bookings/me");using var o=await Read(own,200);Assert.Equal(0,o.RootElement.GetProperty("total").GetInt32());
+    });
+    [Fact] public Task DuplicateActiveBookingRejectedAndCancelledCanRebook()=>Run(async lab=>
+    {
+        var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));var booking=await Book(lab,tr.Id,p.Pickup);var body=BookingBody(p.Pickup);var key=await lab.Issue("CREATE_BOOKING",tr.Id,body);
+        using var duplicate=await lab.BookingWrite(tr.Id,body,key);await Problem(duplicate,409,"DUPLICATE_ACTIVE_BOOKING");
+        var cancelKey=await lab.Issue("CANCEL_BOOKING",booking,null);using var cancel=await lab.BookingWrite(booking,null,cancelKey,true);Assert.Equal(HttpStatusCode.NoContent,cancel.StatusCode);Assert.Empty(await cancel.Content.ReadAsByteArrayAsync());await VerifyBalance(lab,tr.Id,0,3);
+        using var repeat=await lab.BookingWrite(booking,null,cancelKey,true);Assert.Equal(HttpStatusCode.NoContent,repeat.StatusCode);Assert.Equal("true",repeat.Headers.GetValues("Idempotency-Replayed").Single());
+        var another=await Book(lab,tr.Id,p.Pickup);Assert.NotEqual(booking,another);await VerifyBalance(lab,tr.Id,1,4);Assert.Equal(2L,await lab.Bookings.CountDocumentsAsync(new BsonDocument()));Assert.Equal(1L,await lab.Events.CountDocumentsAsync(new BsonDocument()));
+    });
+    [Fact] public Task ConcurrentPassengersCannotOversell()=>Run(async lab=>
+    {
+        var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));var body=BookingBody(p.Pickup,2);
+        lab.Authenticate("actor-b");var a=await lab.Issue("CREATE_BOOKING",tr.Id,body);var authA=lab.Client.DefaultRequestHeaders.Authorization!;
+        lab.Authenticate("actor-c");var b=await lab.Issue("CREATE_BOOKING",tr.Id,body);var authB=lab.Client.DefaultRequestHeaders.Authorization!;
+        var results=await Task.WhenAll(lab.BookingWrite(tr.Id,body,a,auth:authA),lab.BookingWrite(tr.Id,body,b,auth:authB));
+        try{Assert.Single(results,x=>(int)x.StatusCode==201);await Problem(Assert.Single(results,x=>(int)x.StatusCode==409),409,"INSUFFICIENT_SEATS");await VerifyBalance(lab,tr.Id,2,2);Assert.Equal(1L,await lab.Bookings.CountDocumentsAsync(new BsonDocument()));}finally{foreach(var r in results)r.Dispose();}
+    });
+    [Fact] public Task StaleConditionsAndCutoffRejectWithoutDebit()=>Run(async lab=>
+    {
+        var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));lab.Authenticate("actor-b");var body=BookingBody(p.Pickup,conditions:2);var key=await lab.Issue("CREATE_BOOKING",tr.Id,body);using var stale=await lab.BookingWrite(tr.Id,body,key);await Problem(stale,409,"CONDITIONS_CHANGED");
+        lab.Time.Now=new DateTimeOffset(2026,12,2,13,50,0,TimeSpan.Zero);body=BookingBody(p.Pickup);key=await lab.Issue("CREATE_BOOKING",tr.Id,body);using var cutoff=await lab.BookingWrite(tr.Id,body,key);await Problem(cutoff,409,"BOOKING_CLOSED");await VerifyBalance(lab,tr.Id,0,1);
+    });
+    [Fact] public Task FullCancellationRestoresCapacityAndHidesPassengerFields()=>Run(async lab=>
+    {
+        var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));await Book(lab,tr.Id,p.Pickup,"actor-b",2);await Book(lab,tr.Id,p.Pickup,"actor-c");lab.Authenticate();
+        var body="{\"expectedVersion\":3,\"reasonCode\":\"OTHER\"}";var key=await lab.Issue("CANCEL_TRIP",tr.Id,body);using var first=await lab.Change(tr.Id,body,key,true);using var d=await Read(first,200);Assert.Equal(2,d.RootElement.GetProperty("cancelledBookings").GetInt32());Assert.Equal(2,d.RootElement.GetProperty("eventsRecorded").GetInt32());await VerifyBalance(lab,tr.Id,0,4);
+        using var repeat=await lab.Change(tr.Id,body,key,true);using var r=await Read(repeat,200);Assert.Equal("true",repeat.Headers.GetValues("Idempotency-Replayed").Single());Assert.Equal(2L,await lab.Events.CountDocumentsAsync(new BsonDocument()));
+        using var driver=await lab.Client.GetAsync("/api/v1/trips/"+tr.Id+"/bookings");using var list=await Read(driver,200);foreach(var item in list.RootElement.GetProperty("items").EnumerateArray()){Assert.Equal("CANCELLED",item.GetProperty("status").GetString());Assert.False(item.TryGetProperty("passengerId",out _));Assert.False(item.TryGetProperty("pickupPointId",out _));}
+        lab.Authenticate("actor-b");using var mine=await lab.Client.GetAsync("/api/v1/bookings/me");using var m=await Read(mine,200);Assert.Equal(2400,m.RootElement.GetProperty("items")[0].GetProperty("acceptedConditions").GetProperty("total").GetProperty("amountMinor").GetInt32());
+    });
+    [Fact] public Task FullCancellationRollbackOnEventFailure()=>Run(async lab=>
+    {
+        var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));var booking=await Book(lab,tr.Id,p.Pickup);await lab.Events.InsertOneAsync(new BsonDocument("_id",booking+":cancelled"));lab.Authenticate();var body="{\"expectedVersion\":2,\"reasonCode\":\"OTHER\"}";var key=await lab.Issue("CANCEL_TRIP",tr.Id,body);
+        using var first=await lab.Change(tr.Id,body,key,true);await Problem(first,503,"RESULT_UNKNOWN");await VerifyBalance(lab,tr.Id,1,2);Assert.Equal(1L,await lab.Bookings.CountDocumentsAsync(new BsonDocument("status","CONFIRMED")));Assert.Equal(1L,await lab.Events.CountDocumentsAsync(new BsonDocument()));using var retry=await lab.Change(tr.Id,body,key,true);await Problem(retry,409,"OPERATION_IN_PROGRESS");
+    });
+    [Fact] public Task ReprogramWithPassengerRequiresNewVoluntaryBooking()=>Run(async lab=>
+    {
+        var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));await Book(lab,tr.Id,p.Pickup);lab.Authenticate();var next=await Prepared(lab,p.Id,p.Pickup,tr.Id);
+        using var cancel=await Change(lab,tr.Id,new{expectedVersion=2,reasonCode="RESCHEDULE",replacementTripInstanceId=next},true);using var d=await Read(cancel,200);Assert.Equal(1,d.RootElement.GetProperty("cancelledBookings").GetInt32());using var activate=await Change(lab,next,new{command="ACTIVATE",expectedVersion=1});using var a=await Read(activate,200);Assert.Equal(0,a.RootElement.GetProperty("occupiedSeats").GetInt32());Assert.Equal(0L,await lab.Bookings.CountDocumentsAsync(new BsonDocument("trip",next)));Assert.Equal(1L,await lab.Bookings.CountDocumentsAsync(new BsonDocument("status","CANCELLED")));
+    });
+    [Fact] public Task ConcurrentCancelAndReserveRemainConsistent()=>Run(async lab=>
+    {
+        var p=await Pub(lab);var tr=await Trip(lab,p.Id,Body(p.Pickup));await Book(lab,tr.Id,p.Pickup);lab.Authenticate("actor-c");var body=BookingBody(p.Pickup);var bookKey=await lab.Issue("CREATE_BOOKING",tr.Id,body);var bookAuth=lab.Client.DefaultRequestHeaders.Authorization!;
+        lab.Authenticate();var cancelBody="{\"expectedVersion\":2,\"reasonCode\":\"OTHER\"}";var cancelKey=await lab.Issue("CANCEL_TRIP",tr.Id,cancelBody);var a=lab.BookingWrite(tr.Id,body,bookKey,auth:bookAuth);var b=lab.Change(tr.Id,cancelBody,cancelKey,true);using var booked=await a;using var cancelled=await b;
+        if(cancelled.StatusCode==HttpStatusCode.OK){await Problem(booked,409,"TRIP_NOT_BOOKABLE");await VerifyBalance(lab,tr.Id,0,3);Assert.Equal(0L,await lab.Bookings.CountDocumentsAsync(new BsonDocument("status","CONFIRMED")));}
+        else{await Problem(cancelled,409,"VERSION_CONFLICT");using var d=await Read(booked,201);await VerifyBalance(lab,tr.Id,2,3);Assert.Equal(2L,await lab.Bookings.CountDocumentsAsync(new BsonDocument("status","CONFIRMED")));}
+    });
+
     [Fact] public void NotDiscoveredByProductMvc()
     {
         var manager=new ApplicationPartManager();manager.ApplicationParts.Add(new AssemblyPart(typeof(FunctionalTripsController).Assembly));manager.FeatureProviders.Add(new ControllerFeatureProvider());var feature=new ControllerFeature();manager.PopulateFeature(feature);Assert.DoesNotContain(feature.Controllers,t=>t.AsType()==typeof(FunctionalTripsController));
