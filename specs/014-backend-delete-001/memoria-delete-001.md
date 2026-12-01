@@ -1,12 +1,7 @@
-# Registro de memoria propuesto — BACKEND-DELETE-001
+# Registro de memoria — BACKEND-DELETE-001
 
-**Fecha:** 2026-11-18. **Fuente:** instrucción del líder recibida por Mark. **Rama prevista:** `feature/backend-delete-001`, creada desde `a95e62e` y worktree independiente. **Estado:** documento preparatorio; no implica edición de memoria raíz ni commit.
+**Corte vigente (2026-12-01):** código integrado en `main` mediante PR #7; verificación local sintética y CI satisfactorias. Aceptación integral y producción NO-GO; 28 escenarios Android–Backend NOT_RUN. El worker está deshabilitado por defecto y su registro se restringe a Testing. El estado efectivo de Azure/Atlas no ha sido comprobado.
 
-- Se autoriza preparar e implementar localmente la eliminación diferida a 7 días, con datos sintéticos y costo adicional $0 MXN. No se autoriza commit sin permiso específico, ni push/PR/merge/despliegue.
-- E04 existe como propuesta en `specs/003-identidad-perfil/spec.md`. Se propuso un paquete SDD independiente 014 sin alterar los siete endpoints existentes.
-- Contrato API y recuperación pendientes de acuerdo con Ame y coordinación; nunca declarar aprobado por enviar un borrador.
-- Constitución y AGENTS tienen restricciones documentales históricas pendientes de ratificación. La instrucción nueva autoriza este alcance concreto, no ratifica unilateralmente los documentos.
-- Pendientes bloqueantes: mecanismo de recuperación de alcance mínimo, inventario completo de datos, política de retención y respaldos, control de concurrencia y validación de errores.
-- Ningún código de eliminación, procesamiento de vencimientos o pruebas de este módulo se ha ejecutado o acreditado todavía.
-
-Al cerrar la revisión SDD, incorporar este registro a `memoria.md` mediante cambio controlado, sin sobrescribir su historial.
+## Conciliación 2026-12-01
+[PR #7](https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/pull/7), head `b1edfca0a27081f17edb01943d9dbeb9d7c00b9b`, merge `071b9484e50fcc227c2f91c346754c711d8c121e` (2026-11-27); [CI #66](https://github.com/rutitasrutitas-eng/Rutitas_BackEnd/actions/runs/45947187300) SUCCESS; 170/170 pruebas locales Release (2 arquitectura, 9 contrato, 95 integración, 26 seguridad, 38 unitarias), según `evidencia-final-correcciones-pr7.md`. No sumar regresiones repetidas.
+La autorización inicial del 18/11 fue local; las autorizaciones posteriores permitieron publicación e integración del PR #7. Coordinación autoriza ahora corrección documental, commit, push y PR independiente. El historial anterior se conserva en Git y en los informes fechados. No cambiar contratos, código, infraestructura ni políticas de retención sin autorización.
