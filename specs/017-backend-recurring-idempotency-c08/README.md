@@ -13,3 +13,30 @@ Contrato candidato: 41ce2b8965524085b19c4928f99bd761d90bb5b5. Alcance autorizado
 - Sin escrituras conectadas.
 - REC/DELTA/BYRON oficiales: NOT_RUN.
 - Gate SDD-1 global: NO APROBADO.
+
+
+## C08-02 - Canonicalizacion candidata (01/12/2026)
+
+Algoritmo `rutitas-command-0.3` (propuesta; no RFC 8785): SHA-256 hexadecimal minusculo de bytes UTF-8 sin BOM del objeto canonico con campos `contract`, `method`, `operation`, `path`, `payload`, `resourceId` en ese orden. El contrato es la cadena `0.3`. Metodo y ruta se derivan de la operacion y del ID opaco; no se toman de texto de URL arbitrario. CREATE_PUBLICATION requiere resourceId ausente, representado como null en el sobre. CANCEL_BOOKING no admite cuerpo, payload null. Las otras operaciones requieren cuerpo JSON objeto. La autoridad debe vincular ademas cuenta y entorno en C08-01; no vienen del JSON del cliente.
+
+- Orden de nombres de propiedades por unidades UTF-16 ordinales, comparacion sensible a mayusculas. Rechazar duplicados incluso mediante escapes o anidacion.
+- Arreglos conservan orden. Ausencia y null no se equiparan; tampoco se normalizan Unicode NFC/NFD o espacios dentro de strings. Si el DTO permite valores equivalentes con representaciones distintas, esta propuesta las puede tratar como intenciones distintas; confirmar reglas de defaults y dias con Ame/DaRa.
+- Strings: comillas y barra inversa escapadas, U+0000 a U+001F como `\u` mas cuatro digitos hex minusculos, resto Unicode literal; UTF-8 y pares sustitutos validos. Sin escapes opcionales adicionales.
+- Numeros: decimal exacto desde lexema, sin conversion a double, sin exponente en salida, sin ceros finales fraccionarios ni cero negativo. Maximo 128 digitos de mantisa y exponente absoluto 128. No se promete equivalencia entre numeros distintos redondeados por Kotlin/C#.
+- Cuerpo maximo 65536 bytes, profundidad 32, salida maximo 262144 bytes; limites experimentales pendientes de conciliacion. Rechazar BOM, JSON malformado, comentarios y comas finales. Aplicar validacion DTO estricta y limites por operacion ANTES de aceptar una huella; esta primitiva no valida esquemas ni campos desconocidos ni autoriza mutaciones. Android debe persistir el cuerpo exacto validado y su huella, no reconstruir desde doubles o defaults cambiantes.
+- `canonical-vectors.json` contiene casos positivos y negativos. Algunos payloads son deliberadamente fragmentos de prueba del codificador, NO solicitudes validas OpenAPI. Las huellas esperadas se calculan con una referencia Python independiente sobre decimales exactos. Ejecutar los mismos vectores en Kotlin antes de declarar interoperabilidad.
+- Recuperacion: C08-01 sigue devolviendo AdmitCandidate solamente como elegibilidad, NO permiso de ejecutar; necesita emision durable por intentId y claim atomico de credencial. Ausencia de evidencia nunca demuestra no ejecucion. No reemitir automaticamente ante incertidumbre. Replays terminales requieren autorizacion actual. No hay emisor HTTP, persistencia de resultados, migraciones ni registro DI.
+
+C08-02: 37 pruebas previstas (18 vectores positivos, 16 negativos y 3 controles adicionales). Kotlin, seguridad independiente y persistencia atomica pendientes. REC/DELTA/BYRON oficiales NOT_RUN. Gate SDD-1 NO APROBADO.
+
+## C08-02 - Evidencia final
+
+- Correccion CS1503 aplicada.
+- Regresion C08: 60/60 PASS.
+- 23 casos anteriores y 37 nuevos.
+- C08-02-Final.trx SHA256: 5A6E2C3FD0CD6FB69834B3D727083C755D3A57A62D3A232737AED8781DE339B6
+- Canonicalizacion candidata C# validada localmente.
+- Validacion Kotlin independiente pendiente.
+- Sin emisor HTTP ni persistencia atomica.
+- Sin escrituras conectadas.
+- Gate SDD-1 global: NO APROBADO.
