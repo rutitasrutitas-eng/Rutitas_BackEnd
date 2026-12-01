@@ -737,3 +737,17 @@ Sin datos reales, consumo real de Azure, migraciones productivas,
 despliegues, modificaciones de Google Play ni AAB firmado.
 
 Presupuesto adicional autorizado: 0 MXN.
+
+
+## 14. OpenAPI v0.3 candidato — consolidación 01/12/2026
+
+Se incorpora `openapi-recurring-v03-candidate.yaml`, derivado de v0.2 sin modificar sus bytes ni los escenarios históricos. 14 operaciones (6 lecturas, 7 mutaciones de negocio con credencial emitida y 1 emisión). 30 esquemas. Candidato NO IMPLEMENTADO; Gate SDD-1 NO APROBADO. La autorización de DaRa amplía el alcance, no ratifica los DTO ni activa escrituras. Las reglas pendientes de 13.2–13.6 se conservan como propuestas.
+
+- C08: admisión 24 h desde emisión, recuperación 7 días desde resultado terminal, marcadores mínimo 30 días desde el más tardío entre expiración y terminal. Retener emisión durante horizonte aplicable, sujeto a privacidad; no purgar irresueltas, no reemitir automáticamente ante incertidumbre. La credencial vencida jamás vuelve a ejecutar. La ausencia de registro no prueba no ejecución; reconocimiento indefinido de intentId no garantizado después de purga. Firma, custodia, rotación, revocación y canonicalización Kotlin/C# pendientes.
+- DEC-01/04: capacidad 1–4, precio 0–10000 centavos, total 0–40000, duración 5–240, espera máxima 10, margen 15, horizonte 30, cierre T-10. Fuente de duración, mínimo de espera 0, frontera de horizonte y zona piloto son candidatos.
+- DEC-05/06: proyecciones visibles y propietarias separadas; matrícula completa excluida de este candidato hasta ratificación de privacidad. Historial mínimo de pasajero; sin contactos. PREPARED, DISCARD y ACTIVATE candidatos; preparar, validar, cancelar original, verificar, activar y reservar voluntariamente. Sin traslado ni reactivación automática.
+- Versionado: `version` para mutaciones, `conditionsVersion` para condiciones materiales; cambios ordinarios de saldo no invalidan condiciones. Capacidad total como cambio material pendiente de ratificación.
+- CI de PR #13 MAPS 330/330 y PR #14 Content Safety 381/381 verificados independientemente; sin merge. Content Safety auditoría nativa PARTIAL/MERGE NO-GO.
+- Validación local de este YAML: referencias, 14 operationId únicos, siete mutaciones con clave, metamodelos JSON Schema y 31/31 ejemplos sintéticos PASS. Validador OpenAPI completo: PASS. No prueba de HTTP, atomicidad, Kotlin, MongoDB ni aceptación del producto. REC/DELTA/BYRON NOT_RUN.
+
+Módulo A autorizado en aislamiento, escrituras conectadas bloqueadas hasta idempotencia. B condicionado a DTO/transiciones, C modelos/interfaces/pruebas aisladas. E23/E26/E27 excluidos; #11/#12 intactas por regla. Sin consumo Azure, datos reales, migraciones, merge ni despliegue. Presupuesto adicional 0 MXN.
