@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using Rutitas.Domain.Entities;
 
@@ -8,8 +9,11 @@ namespace Rutitas.Infrastructure.Repositories;
 // Deliberately no DI registration. No change to the existing User writer/serializer.
 // This primitive neither authenticates nor authorizes a caller; callers must abort
 // on any failure and independently verify JWT, authority and transaction outcome.
-public sealed record AuthorizationRevisionSnapshot(ObjectId UserId, string Status,
+public sealed record AuthorizationRevisionSnapshot(string UserId, string Status,
     long SessionVersion, AuthorizationRevision Revision, bool LegacyMissing);
+
+// The typed User is a read-only projection for this isolated path; never replace a stored row with it.
+public sealed record IsolatedPersistedUser(User User, AuthorizationRevisionSnapshot Authorization);
 
 public sealed class IsolatedAuthorizationRevisionStore
 {
@@ -28,10 +32,13 @@ public sealed class IsolatedAuthorizationRevisionStore
             .WithReadConcern(ReadConcern.Majority).WithWriteConcern(WriteConcern.WMajority);
     }
 
+    private static bool ValidUserId(string? id) => id is not null &&
+        Regex.IsMatch(id, @"\A[a-fA-F0-9]{24}\z", RegexOptions.CultureInvariant);
+
     public static AuthorizationRevisionSnapshot Decode(BsonDocument row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        if (!row.TryGetValue("_id", out var id) || id.BsonType != BsonType.ObjectId ||
+        if (!row.TryGetValue("_id", out var id) || id.BsonType != BsonType.String || !ValidUserId(id.AsString) ||
             !row.TryGetValue("Status", out var status) || status.BsonType != BsonType.String ||
             string.IsNullOrWhiteSpace(status.AsString) ||
             !row.TryGetValue("SessionVersion", out var version) || version.BsonType != BsonType.Int64 || version.AsInt64 < 1)
@@ -39,7 +46,7 @@ public sealed class IsolatedAuthorizationRevisionStore
         bool present = row.TryGetValue("AuthorizationRevision", out var revision);
         if (present && (revision!.BsonType != BsonType.Int64 || revision.AsInt64 < 0))
             throw new InvalidOperationException("Invalid persisted authorization revision.");
-        return new(id.AsObjectId, status.AsString, version.AsInt64,
+        return new(id.AsString, status.AsString, version.AsInt64,
             new AuthorizationRevision(present ? revision!.AsInt64 : 0L), !present);
     }
 
@@ -49,12 +56,34 @@ public sealed class IsolatedAuthorizationRevisionStore
         if (!session.IsInTransaction) throw new InvalidOperationException("Active transaction required.");
     }
 
-    public async Task<AuthorizationRevisionSnapshot> ReadAsync(IClientSessionHandle session, ObjectId id, CancellationToken ct)
+    private async Task<BsonDocument> ReadRowAsync(IClientSessionHandle session, string id, CancellationToken ct)
     {
         RequireTransaction(session);
+        if (!ValidUserId(id)) throw new InvalidOperationException("Invalid user identifier.");
         var row = await users.Find(session, new BsonDocument("_id", id)).FirstOrDefaultAsync(ct);
-        if (row is null) throw new InvalidOperationException("Authority not found.");
-        return Decode(row);
+        if (row is null || !string.Equals(Decode(row).UserId, id, StringComparison.Ordinal))
+            throw new InvalidOperationException("Authority not found or identity mismatch.");
+        return row;
+    }
+
+    public async Task<AuthorizationRevisionSnapshot> ReadAsync(IClientSessionHandle session, string id, CancellationToken ct) =>
+        Decode(await ReadRowAsync(session, id, ct));
+
+    // Transitional read-only adapter: validate the BSON guard first, then materialize the
+    // existing domain User separately. The authoritative revision remains in the snapshot.
+    // This does not make old binaries compatible or permit mixed writers.
+    public async Task<IsolatedPersistedUser> ReadUserAsync(IClientSessionHandle session, string id, CancellationToken ct)
+    {
+        var row = await ReadRowAsync(session, id, ct);
+        var authorization = Decode(row);
+        var projection = row.DeepClone().AsBsonDocument;
+        projection.Remove("AuthorizationRevision");
+        var user = BsonSerializer.Deserialize<User>(projection);
+        if (!string.Equals(user.Id, authorization.UserId, StringComparison.Ordinal) ||
+            user.SessionVersion != authorization.SessionVersion ||
+            !string.Equals(user.Status, authorization.Status, StringComparison.Ordinal))
+            throw new InvalidOperationException("Typed authority projection mismatch.");
+        return new(user, authorization);
     }
 
     private static BsonDocument ExactType(string field, string bsonType) =>
@@ -65,11 +94,11 @@ public sealed class IsolatedAuthorizationRevisionStore
     {
         RequireTransaction(session);
         ArgumentNullException.ThrowIfNull(observed);
-        if (observed.SessionVersion < 1 || string.IsNullOrWhiteSpace(observed.Status) ||
+        if (!ValidUserId(observed.UserId) || observed.SessionVersion < 1 || string.IsNullOrWhiteSpace(observed.Status) ||
             (observed.LegacyMissing && observed.Revision.Value != 0))
             throw new InvalidOperationException("Invalid observation.");
         var next = observed.Revision.Next(); // overflow before any write
-        var types = new BsonArray { ExactType("Status", "string"), ExactType("SessionVersion", "long"),
+        var types = new BsonArray { ExactType("_id", "string"), ExactType("Status", "string"), ExactType("SessionVersion", "long"),
             ExactType("AuthorizationRevision", observed.LegacyMissing ? "missing" : "long") };
         var filter = new BsonDocument
         {

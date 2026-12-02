@@ -6,7 +6,7 @@ using Xunit;
 namespace Rutitas.UnitTests;
 public sealed class AuthorizationRevisionUnitTests
 {
-    private static BsonDocument Row() => new() { { "_id", ObjectId.GenerateNewId() }, { "Status", "active" }, { "SessionVersion", new BsonInt64(1) } };
+    private static BsonDocument Row() => new() { { "_id", ObjectId.GenerateNewId().ToString() }, { "Status", "active" }, { "SessionVersion", new BsonInt64(1) } };
     [Fact] public void NegativeAndOverflowRejected()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new AuthorizationRevision(-1));
@@ -46,5 +46,24 @@ public sealed class AuthorizationRevisionUnitTests
         var row = Row(); row["SessionVersion"] = new BsonInt64(19); row["AuthorizationRevision"] = new BsonInt64(8);
         var s = IsolatedAuthorizationRevisionStore.Decode(row);
         Assert.Equal(19L, s.SessionVersion); Assert.Equal(9L, s.Revision.Next().Value);
+    }
+    [Theory]
+    [InlineData("objectId")][InlineData("malformed")][InlineData("null")]
+    public void NonCanonicalStoredIdentityRejected(string kind)
+    {
+        var row = Row();
+        row["_id"] = kind switch
+        {
+            "objectId" => new BsonObjectId(ObjectId.GenerateNewId()),
+            "malformed" => new BsonString("invalid"),
+            _ => BsonNull.Value
+        };
+        Assert.Throws<InvalidOperationException>(() => IsolatedAuthorizationRevisionStore.Decode(row));
+    }
+    [Fact] public void StoredStringIdentityPreservedExactly()
+    {
+        var row = Row();
+        row["_id"] = "ABCDEF0123456789ABCDEF01";
+        Assert.Equal("ABCDEF0123456789ABCDEF01", IsolatedAuthorizationRevisionStore.Decode(row).UserId);
     }
 }

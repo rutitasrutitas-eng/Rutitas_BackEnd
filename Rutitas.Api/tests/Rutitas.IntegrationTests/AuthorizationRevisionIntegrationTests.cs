@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Rutitas.Infrastructure.Repositories;
+using Rutitas.Domain.Entities;
 using Xunit;
 
 namespace Rutitas.IntegrationTests;
@@ -26,14 +27,14 @@ public sealed class AuthorizationRevisionIntegrationTests
         // Retain the synthetic fixtures in the dedicated container; no purge enabled.
     }
     private static BsonDocument Row(BsonValue? revision = null) {
-        var d = new BsonDocument { { "_id", ObjectId.GenerateNewId() }, { "Status", "active" }, { "SessionVersion", new BsonInt64(3) }, { "UpdatedAt", new BsonDateTime(1234567890L) } };
+        var d = new BsonDocument { { "_id", ObjectId.GenerateNewId().ToString() }, { "Status", "active" }, { "SessionVersion", new BsonInt64(3) }, { "UpdatedAt", new BsonDateTime(1234567890L) } };
         if (revision is not null) d.Add("AuthorizationRevision", revision); return d;
     }
-    private static async Task<BsonDocument> Read(IMongoCollection<BsonDocument> rows, ObjectId id, CancellationToken ct) =>
+    private static async Task<BsonDocument> Read(IMongoCollection<BsonDocument> rows, string id, CancellationToken ct) =>
         await rows.Find(new BsonDocument("_id", id)).SingleAsync(ct);
     [Theory][InlineData(true)][InlineData(false)]
     public Task LegacyAndExplicitZeroAcquireExactlyOnce(bool missing) => Lab(async (client, rows, store, ct) => {
-        var d = Row(missing ? null : new BsonInt64(0)); var id = d["_id"].AsObjectId;
+        var d = Row(missing ? null : new BsonInt64(0)); var id = d["_id"].AsString;
         await rows.InsertOneAsync(d, cancellationToken: ct);
         using var s = await client.StartSessionAsync(cancellationToken: ct); s.StartTransaction(Tx);
         var observed = await store.ReadAsync(s, id, ct); Assert.Equal(missing, observed.LegacyMissing);
@@ -45,7 +46,7 @@ public sealed class AuthorizationRevisionIntegrationTests
     });
     [Theory][InlineData("revision")][InlineData("status")][InlineData("session")][InlineData("int32")][InlineData("array")][InlineData("null")]
     public Task CasRejectsChangedOrMalformedAuthority(string kind) => Lab(async (client, rows, store, ct) => {
-        var d = Row(new BsonInt64(0)); var id = d["_id"].AsObjectId; await rows.InsertOneAsync(d, cancellationToken: ct);
+        var d = Row(new BsonInt64(0)); var id = d["_id"].AsString; await rows.InsertOneAsync(d, cancellationToken: ct);
         using var s = await client.StartSessionAsync(cancellationToken: ct); s.StartTransaction(Tx);
         var observed = await store.ReadAsync(s, id, ct);
         string field = kind == "status" ? "Status" : kind == "session" ? "SessionVersion" : "AuthorizationRevision";
@@ -55,7 +56,7 @@ public sealed class AuthorizationRevisionIntegrationTests
         await s.AbortTransactionAsync(ct); Assert.Equal(d, await Read(rows, id, ct));
     });
     [Fact] public Task MissingUserNeverUpsertedAndNoTransactionRejected() => Lab(async (client, rows, store, ct) => {
-        using var s = await client.StartSessionAsync(cancellationToken: ct); var id = ObjectId.GenerateNewId();
+        using var s = await client.StartSessionAsync(cancellationToken: ct); var id = ObjectId.GenerateNewId().ToString();
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.ReadAsync(s, id, ct));
         s.StartTransaction(Tx);
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.ReadAsync(s, id, ct));
@@ -64,14 +65,14 @@ public sealed class AuthorizationRevisionIntegrationTests
         await s.AbortTransactionAsync(ct); Assert.Equal(0L, await rows.CountDocumentsAsync(new BsonDocument(), cancellationToken: ct));
     });
     [Fact] public Task OverflowLeavesDocumentUntouched() => Lab(async (client, rows, store, ct) => {
-        var d = Row(new BsonInt64(long.MaxValue)); var id = d["_id"].AsObjectId; await rows.InsertOneAsync(d, cancellationToken: ct);
+        var d = Row(new BsonInt64(long.MaxValue)); var id = d["_id"].AsString; await rows.InsertOneAsync(d, cancellationToken: ct);
         using var s = await client.StartSessionAsync(cancellationToken: ct); s.StartTransaction(Tx);
         var observed = await store.ReadAsync(s, id, ct);
         await Assert.ThrowsAsync<OverflowException>(() => store.AcquireAsync(s, observed, ct));
         await s.AbortTransactionAsync(ct); Assert.Equal(d, await Read(rows, id, ct));
     });
     [Fact] public Task SnapshotConflictRequiresFreshObservation() => Lab(async (client, rows, store, ct) => {
-        var d = Row(); var id = d["_id"].AsObjectId; await rows.InsertOneAsync(d, cancellationToken: ct);
+        var d = Row(); var id = d["_id"].AsString; await rows.InsertOneAsync(d, cancellationToken: ct);
         using var first = await client.StartSessionAsync(cancellationToken: ct);
         using var second = await client.StartSessionAsync(cancellationToken: ct);
         first.StartTransaction(Tx); var stale = await store.ReadAsync(first, id, ct);
@@ -86,9 +87,36 @@ public sealed class AuthorizationRevisionIntegrationTests
         Assert.Equal(new BsonInt64(2), (await Read(rows, id, ct))["AuthorizationRevision"]);
     });
     [Fact] public Task AbortedAcquireDoesNotPersist() => Lab(async (client, rows, store, ct) => {
-        var d = Row(); var id = d["_id"].AsObjectId; await rows.InsertOneAsync(d, cancellationToken: ct);
+        var d = Row(); var id = d["_id"].AsString; await rows.InsertOneAsync(d, cancellationToken: ct);
         using var s = await client.StartSessionAsync(cancellationToken: ct); s.StartTransaction(Tx);
         await store.AcquireAsync(s, await store.ReadAsync(s, id, ct), ct); await s.AbortTransactionAsync(ct);
         Assert.Equal(d, await Read(rows, id, ct));
+    });
+    [Fact] public Task ExistingRepositoryUserIsCompatibleWithIsolatedGuard() => Lab(async (client, rows, store, ct) => {
+        var repo = new MongoUserRepository(rows.Database);
+        var user = new User { Email = "authrev-" + Guid.NewGuid().ToString("N") + "@example.test", DisplayName = "Synthetic User" };
+        await repo.CreateAsync(user, ct);
+        var existing = await repo.GetByIdAsync(user.Id, ct);
+        Assert.NotNull(existing);
+        var before = await Read(rows, user.Id, ct);
+        Assert.Equal(BsonType.String, before["_id"].BsonType);
+        Assert.False(before.Contains("AuthorizationRevision"));
+        using var session = await client.StartSessionAsync(cancellationToken: ct);
+        session.StartTransaction(Tx);
+        var legacy = await store.ReadUserAsync(session, user.Id, ct);
+        Assert.Equal(user.Id, legacy.User.Id);
+        Assert.True(legacy.Authorization.LegacyMissing);
+        Assert.Equal(1L, (await store.AcquireAsync(session, legacy.Authorization, ct)).Value);
+        var current = await store.ReadUserAsync(session, user.Id, ct);
+        Assert.Equal(user.Id, current.User.Id);
+        Assert.Equal(user.SessionVersion, current.User.SessionVersion);
+        Assert.Equal(user.DisplayName, current.User.DisplayName);
+        Assert.False(current.Authorization.LegacyMissing);
+        Assert.Equal(1L, current.Authorization.Revision.Value);
+        await session.CommitTransactionAsync(ct);
+        var after = await Read(rows, user.Id, ct);
+        Assert.Equal(new BsonInt64(1), after["AuthorizationRevision"]);
+        after.Remove("AuthorizationRevision");
+        Assert.Equal(before, after);
     });
 }
