@@ -373,7 +373,9 @@ builder.Services.AddScoped<
 
 Rutitas.Api.Maps.MapsRegistration.Add(builder.Services);
 
+Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
 var app = builder.Build();
+Rutitas.Api.Recommendations.LabRecommendations.Map(app);
 
 // Fail closed before database initialization.
 _ = app.Services.GetRequiredService<
