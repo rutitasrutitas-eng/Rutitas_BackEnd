@@ -227,6 +227,35 @@ jobs:
 
           echo "::error::MongoDB replica set not ready."
           exit 1
+      - name: Prepare dedicated 01.9-A synthetic MongoDB replica set
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --rm --name rutitas-authrev019a-ci \
+            -p 127.0.0.1:27032:27017 mongo:7.0 \
+            --replSet rs000000000001 --bind_ip_all
+          ready=false
+          for attempt in $(seq 1 60); do
+            if docker exec rutitas-authrev019a-ci mongosh --quiet \
+              --eval 'db.adminCommand({ping:1}).ok' 2>/dev/null | grep -qx '1'; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+          docker exec rutitas-authrev019a-ci mongosh --quiet \
+            --eval 'rs.initiate({_id:"rs000000000001",members:[{_id:0,host:"localhost:27017"}]})'
+          for attempt in $(seq 1 60); do
+            if docker exec rutitas-authrev019a-ci mongosh --quiet \
+              --eval 'db.hello().isWritablePrimary' 2>/dev/null | grep -qx 'true'; then
+              echo 'RUTITAS_AUTHREV019A_MONGO=mongodb://127.0.0.1:27032/?directConnection=true&replicaSet=rs000000000001' >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo '::error::Dedicated 01.9-A replica set not ready.'
+          exit 1
       - name: Ejecutar exactamente cinco suites con TRX y Cobertura
         shell: bash
         run: |
@@ -253,6 +282,10 @@ jobs:
         if: always()
         shell: bash
         run: docker rm -f rutitas-delete001-ci 2>/dev/null || true
+      - name: Remove dedicated 01.9-A synthetic replica set
+        if: always()
+        shell: bash
+        run: docker rm -f rutitas-authrev019a-ci 2>/dev/null || true
       - name: Conservar TRX y cobertura
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
