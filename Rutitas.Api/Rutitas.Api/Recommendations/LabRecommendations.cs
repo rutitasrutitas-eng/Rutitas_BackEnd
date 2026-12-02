@@ -121,7 +121,7 @@ public static class LabRecommendations
                 d["capacity"].AsInt32, d["occupied"].AsInt32, d["status"].AsString,
                 d["visibility"].AsString == "PUBLIC" && d["publicationActive"].AsBoolean,
                 d["fixtureDriverEligible"].AsBoolean, d["fixtureVehicleEligible"].AsBoolean,
-                departure > now.AddMinutes(15) && departure <= now.AddDays(30)));
+                departure > now.AddMinutes(10) && departure <= now.AddDays(30)));
         }
         return result;
     }
