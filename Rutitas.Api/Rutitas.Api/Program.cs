@@ -421,7 +421,9 @@ builder.Services.AddSingleton<
         sp.GetRequiredService<TimeProvider>());
 });
 
+Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
 var app = builder.Build();
+Rutitas.Api.Recommendations.LabRecommendations.Map(app);
 
 // Fail closed before database initialization.
 _ = app.Services.GetRequiredService<
