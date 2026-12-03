@@ -378,4 +378,85 @@ public sealed class TransactionalRecoveryHttpTests
             Authority(await MajorityRow(db, old, ct), 3, 3, "active");
         }, configureMongo: monitor.Configure);
     }
+
+    // Full lifecycle through the actual HTTP API in the existing isolated fixture.
+    // Two cycles deliberately reuse historical credentials, never real user data.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task B05_CompleteAuthorizationLifecycle(bool legacy) => Lab(async (client, db, ct) =>
+    {
+        var a = await Login(client, ct);
+        var b = await Login(client, ct);
+        var id = Parse(a).Subject;
+        Assert.Equal(id, Parse(b).Subject);
+        if (legacy)
+        {
+            var changed = await Users(db).UpdateOneAsync(new BsonDocument("_id", id),
+                new BsonDocument("$unset", new BsonDocument("AuthorizationRevision", 1)), cancellationToken: ct);
+            Assert.Equal(1L, changed.ModifiedCount);
+            Assert.False((await MajorityRow(db, a, ct)).Contains("AuthorizationRevision"));
+        }
+        else Authority(await MajorityRow(db, a, ct), 0, 1, "active");
+
+        Assert.Equal(HttpStatusCode.NoContent, await Logout(client, a, ct));
+        Authority(await MajorityRow(db, a, ct), 1, 1, "active");
+        await VerifyMarker(db, a, ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, a, ct));
+        Assert.Equal(HttpStatusCode.OK, await Profile(client, b, ct));
+
+        Assert.Equal(HttpStatusCode.Accepted, await Delete(client, b, ct));
+        Authority(await MajorityRow(db, b, ct), 2, 2, "pending_deletion");
+        var rotated = await Issue(client, ct);
+        Authority(await MajorityRow(db, b, ct), 3, 2, "pending_deletion");
+        var first = await Issue(client, ct);
+        Authority(await MajorityRow(db, b, ct), 4, 2, "pending_deletion");
+        Assert.False(string.Equals(rotated, first, StringComparison.Ordinal));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Cancel(client, rotated, ct));
+        Assert.Equal(HttpStatusCode.OK, await Cancel(client, first, ct));
+        Authority(await MajorityRow(db, b, ct), 5, 3, "active");
+
+        var c = await Login(client, ct);
+        Assert.Equal(id, Parse(c).Subject);
+        Assert.Equal(HttpStatusCode.OK, await Profile(client, c, ct));
+        foreach (var historical in new[] { a, b })
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, historical, ct));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Status(client, first, ct));
+
+        Assert.Equal(HttpStatusCode.Accepted, await Delete(client, c, ct));
+        Authority(await MajorityRow(db, c, ct), 6, 4, "pending_deletion");
+        var second = await Issue(client, ct);
+        var pending = await MajorityRow(db, c, ct);
+        Authority(pending, 7, 4, "pending_deletion");
+        Assert.False(string.Equals(first, second, StringComparison.Ordinal));
+        foreach (var historical in new[] { rotated, first })
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, await Status(client, historical, ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Cancel(client, historical, ct));
+        }
+        foreach (var historical in new[] { a, b, c })
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, historical, ct));
+        Assert.Equal(pending, await MajorityRow(db, c, ct));
+        Assert.Equal(HttpStatusCode.OK, await Status(client, second, ct));
+        Assert.Equal(HttpStatusCode.OK, await Cancel(client, second, ct));
+        var restored = await MajorityRow(db, c, ct);
+        Authority(restored, 8, 5, "active");
+        foreach (var field in new[] { "RecoveryTokenHash", "RecoveryTokenExpiresAtUtc", "DeleteAfterUtc", "DeletionRequestedAtUtc" })
+            Assert.False(restored.Contains(field));
+        foreach (var historical in new[] { rotated, first, second })
+            Assert.Equal(HttpStatusCode.Unauthorized, await Cancel(client, historical, ct));
+        foreach (var historical in new[] { a, b, c })
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, historical, ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Logout(client, historical, ct));
+        }
+        Assert.Equal(restored, await MajorityRow(db, c, ct));
+        var fresh = await Login(client, ct);
+        Assert.Equal(id, Parse(fresh).Subject);
+        Assert.Equal(HttpStatusCode.OK, await Profile(client, fresh, ct));
+        Authority(await MajorityRow(db, fresh, ct), 8, 5, "active");
+        await VerifyMarker(db, a, ct);
+        Assert.Equal(1L, await Markers(db).WithReadConcern(ReadConcern.Majority)
+            .CountDocumentsAsync(FilterDefinition<RevokedToken>.Empty, cancellationToken: ct));
+    });
 }
