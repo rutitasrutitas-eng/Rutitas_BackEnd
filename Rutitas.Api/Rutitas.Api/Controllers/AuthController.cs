@@ -306,6 +306,22 @@ public sealed class AuthController : ControllerBase
 
         try
         {
+            // Test-only opt-in. No registration in Program or existing API hosts.
+            var transactional = HttpContext.RequestServices
+                .GetService<Rutitas.Api.Security.IsolatedTransactionalLogout>();
+            if (transactional is not null)
+            {
+                var headers = Request.Headers.Authorization;
+                if (headers.Count != 1 ||
+                    !System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(headers[0], out var bearer) ||
+                    !string.Equals(bearer.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrWhiteSpace(bearer.Parameter))
+                    return Unauthorized();
+                if (!await transactional.RevokeAsync(bearer.Parameter, cancellationToken))
+                    return Unauthorized();
+                return NoContent();
+            }
+
             await _revocations.RevokeAsync(
                 jti,
                 expiresAt,
