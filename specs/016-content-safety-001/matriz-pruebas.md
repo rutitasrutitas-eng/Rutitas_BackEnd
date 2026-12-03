@@ -1,6 +1,6 @@
 # CONTENT-SAFETY-001 - Matriz de pruebas
 
-Estado general: NOT_RUN
+Estado general: PARTIAL_MOCK / NO-GO PRODUCTIVO
 
 | ID | Escenario | Resultado esperado |
 |---|---|---|
@@ -40,3 +40,62 @@ implementacion posterior autorizada.
 
 Los ejemplos iniciales seran sinteticos.
 No utilizar fotografias ni textos de alumnos reales.
+
+
+## Resultados experimentales - 2026-11-27
+
+PASS_MOCK significa aprobado exclusivamente en pruebas
+sinteticas locales. PARTIAL significa evidencia insuficiente
+para cerrar el criterio funcional completo.
+
+| ID | Estado experimental |
+|---|---|
+| CS-V01 | PASS_MOCK |
+| CS-V02 | PASS_MOCK |
+| CS-V03 | PASS_MOCK |
+| CS-V04 | PASS_MOCK |
+| CS-V05 | PARTIAL |
+| CS-V06 | PARTIAL |
+| CS-V07 | PASS_MOCK |
+| CS-V08 | PASS_MOCK |
+| CS-V09 | PASS_MOCK |
+| CS-V10 | PASS_MOCK |
+| CS-V11 | PASS_MOCK |
+| CS-V12 | PASS_MOCK |
+| CS-V13 | PASS_MOCK |
+| CS-V14 | PASS_MOCK |
+| CS-V15 | PARTIAL |
+| CS-V16 | PASS_MOCK |
+| CS-V17 | PASS_MOCK |
+| CS-V18 | PASS_MOCK |
+| CS-V19 | PASS_MOCK |
+| CS-V20 | PARTIAL |
+| CS-V21 | PASS_MOCK |
+| CS-V22 | PARTIAL |
+| CS-V23 | PARTIAL |
+| CS-V24 | PARTIAL |
+| CS-V25 | PARTIAL |
+| CS-V26 | PARTIAL |
+| CS-V27 | PASS_MOCK |
+| CS-V28 | PASS_MOCK |
+| CS-V29 | PASS_MOCK |
+| CS-V30 | NOT_RUN |
+
+Resumen:
+
+- PASS_MOCK: 20 escenarios.
+- PARTIAL: 9 escenarios.
+- NOT_RUN: 1 escenario.
+
+Los 30 escenarios de aceptacion no equivalen al numero
+de casos automatizados.
+
+La regresion consolidada contiene 170 casos nuevos Mock
+y 38 casos unitarios historicos.
+
+Total local: 208/208.
+Inventario CI proyectado: 370.
+CI completo pendiente.
+
+No se declara aprobada la integracion real con Azure,
+publicacion de recursos, revision humana ni retencion.
