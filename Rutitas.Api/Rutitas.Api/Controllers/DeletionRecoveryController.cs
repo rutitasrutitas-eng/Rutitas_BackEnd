@@ -113,12 +113,9 @@ public sealed class DeletionRecoveryController : ControllerBase
 
             var expiry = now.AddSeconds(RecoveryTokenSeconds);
 
-            var stored = await _tokens.IssueAsync(
-                user.Id,
-                hash,
-                now,
-                expiry,
-                cancellationToken);
+            var stored = _tokens is Rutitas.Api.Security.IsolatedTransactionalRecovery experimental
+                ? await experimental.IssueVerifiedAsync(user, hash, now, expiry, cancellationToken)
+                : await _tokens.IssueAsync(user.Id, hash, now, expiry, cancellationToken);
 
             if (!stored)
                 return InvalidCredentials();
