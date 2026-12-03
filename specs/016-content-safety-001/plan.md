@@ -47,3 +47,31 @@ Bloqueada hasta autorizacion expresa.
 
 Ninguna fase futura se considera autorizada
 por la publicacion de este documento.
+
+
+## Actualizacion de ejecucion experimental
+
+Fecha: 2026-11-27.
+
+La autorizacion posterior permite exclusivamente
+implementar, probar y preparar la publicacion del Mock.
+
+Secuencia ejecutada:
+
+1. Contrato candidato y automatizacion CI.
+2. Proveedor sintetico y politica candidata.
+3. Validacion HTTP y vinculacion de decisiones.
+4. Decodificacion experimental de imagenes.
+5. Endurecimiento estructural PNG y JPEG.
+6. Regresion local y evidencias consolidadas.
+
+Secuencia pendiente:
+
+1. Conciliar las condiciones de auditoria nativa.
+2. Verificar que el PR no active despliegues externos.
+3. Publicar PR Draft dentro del alcance autorizado.
+4. Ejecutar los cinco jobs existentes en Linux.
+5. Obtener revision independiente.
+
+No se amplian los permisos a fases Azure, Android,
+publicacion productiva o despliegue.

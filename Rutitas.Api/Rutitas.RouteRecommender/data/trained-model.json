@@ -1,0 +1,49 @@
+{
+  "algorithmVersion": "synthetic-logreg-v1",
+  "technique": "binary logistic regression with L2 regularization",
+  "target": "simulated passenger acceptance conditional on an eligible route match",
+  "features": [
+    "originCloseness",
+    "destinationCloseness",
+    "timeCloseness",
+    "directionSimilarity",
+    "seatCushion"
+  ],
+  "intercept": -3.2952363937,
+  "weights": [
+    2.1551031116,
+    2.4405372005,
+    1.0977494421,
+    0.6675290793,
+    0.5321900714
+  ],
+  "training": {
+    "dataSeed": 20261202,
+    "splitSeed": 1809,
+    "datasetSha256": "c831d09adeaca99deaeeeeeefc408e5042f9fe77deaa421c882b4e3d0bf017e9",
+    "splitBy": "scenarioId",
+    "epochs": 900,
+    "learningRate": 0.8,
+    "l2": 0.002,
+    "trainSamples": 2400,
+    "testSamples": 600
+  },
+  "trainMetrics": {
+    "samples": 2400,
+    "positiveRate": 0.555417,
+    "auc": 0.782779,
+    "accuracyAtHalf": 0.715,
+    "brierScore": 0.189451,
+    "logLoss": 0.559487,
+    "heuristicAuc": 0.778413
+  },
+  "heldOutMetrics": {
+    "samples": 600,
+    "positiveRate": 0.59,
+    "auc": 0.771772,
+    "accuracyAtHalf": 0.71,
+    "brierScore": 0.191101,
+    "logLoss": 0.563845,
+    "heuristicAuc": 0.771393
+  }
+}

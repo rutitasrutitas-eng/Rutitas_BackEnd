@@ -4,7 +4,7 @@
 
 - Especificacion: CANDIDATE
 - Arquitectura: CANDIDATE
-- Implementacion: NOT_IMPLEMENTED
+- Implementacion: EXPERIMENTAL_MOCK / TESTING_ONLY
 - Integracion Azure: NOT_RUN
 - Produccion: NO-GO
 - Presupuesto adicional autorizado: 0 MXN
@@ -40,6 +40,30 @@ Azure AI Content Safety ni almacenar sus credenciales.
 ## Restricciones
 
 Sin llamadas reales a Azure.
-Sin cambios funcionales al Backend o Android.
+Cambios Backend limitados al Mock autorizado. Sin cambios Android.
 Sin modificacion de infraestructura.
 Sin merge ni despliegue productivo.
+
+
+## Estado actualizado - 2026-11-27
+
+- PR #10 documental integrado.
+- PR #11 de automatizacion de contratos integrado.
+- CI de main Run 46066295382: cinco jobs exitosos.
+- Mock experimental implementado y deshabilitado por defecto.
+- Regresion local consolidada: 208/208.
+- Casos nuevos Mock: 170.
+- Ratificacion condicionada de SkiaSharp recibida.
+- PR Draft experimental autorizado.
+- Auditoria nativa y CI Linux pendientes.
+- Merge, Azure real y produccion: NO-GO.
+
+## Evidencias y decisiones posteriores
+
+- [Autorizacion Mock](autorizacion-mock-2026-11-27.md)
+- [Ratificacion SkiaSharp](ratificacion-skia-publicacion-2026-11-27.md)
+- [Decodificador experimental](dependencia-decodificador-candidata.md)
+- [Evidencia consolidada](evidencias/mock-2026-11-27/README.md)
+
+El contrato continua siendo candidato para la integracion real.
+Los resultados Mock no autorizan publicacion de recursos reales.
