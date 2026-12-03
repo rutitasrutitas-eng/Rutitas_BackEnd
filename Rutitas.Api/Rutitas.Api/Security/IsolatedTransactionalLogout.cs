@@ -10,20 +10,30 @@ namespace Rutitas.Api.Security;
 
 // Experimental candidate. Only the integration-test host registers this service.
 // The existing API and recurrent writers are not switched to this path.
+// Optional observation seam; only the dedicated test host supplies it.
+public interface IIsolatedLogoutProbe
+{
+    void OnAttempt();
+    Task BeforeCasAsync(CancellationToken ct);
+}
+
 public sealed class IsolatedTransactionalLogout
 {
     private readonly IMongoDatabase database;
     private readonly IsolatedAuthorizationRevisionStore guard;
     private readonly IMongoCollection<RevokedToken> revoked;
     private readonly IOptionsMonitor<JwtBearerOptions> jwtOptions;
+    private readonly IIsolatedLogoutProbe? probe;
 
     public IsolatedTransactionalLogout(IMongoDatabase database,
-        IOptionsMonitor<JwtBearerOptions> jwtOptions, IWebHostEnvironment environment)
+        IOptionsMonitor<JwtBearerOptions> jwtOptions, IWebHostEnvironment environment,
+        IIsolatedLogoutProbe? probe = null)
     {
         if (!environment.IsEnvironment("Testing"))
             throw new InvalidOperationException("Testing host required.");
         this.database = database;
         this.jwtOptions = jwtOptions;
+        this.probe = probe;
         guard = new IsolatedAuthorizationRevisionStore(database); // dedicated database/replica set/port checks
         revoked = database.GetCollection<RevokedToken>("revoked_tokens")
             .WithReadPreference(ReadPreference.Primary)
@@ -73,6 +83,7 @@ public sealed class IsolatedTransactionalLogout
         // until WithTransactionAsync returns after a confirmed commit.
         return await session.WithTransactionAsync(async (s, token) =>
         {
+            probe?.OnAttempt();
             var authority = Validate(rawToken); // cryptographic/lifetime validation on EVERY body attempt
             if (authority is null) return false;
             var current = await guard.ReadAsync(s, authority.Subject, token);
@@ -83,6 +94,7 @@ public sealed class IsolatedTransactionalLogout
 
             // The CAS writes the same user row even for two different JTIs.
             // A concurrent authorization mutation must use this same guard.
+            if (probe is not null) await probe.BeforeCasAsync(token);
             await guard.AcquireAsync(s, current, token);
             await revoked.InsertOneAsync(s, new RevokedToken
             {

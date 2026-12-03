@@ -23,7 +23,7 @@ public sealed class TransactionalLogoutHttpTests
 {
     private const string Password = "Synthetic-test-only-2026!";
     private const string Email = "logout-tx@example.test";
-    private sealed class Factory(IMongoDatabase db, IsolatedAuthControls controls, byte[] key) : WebApplicationFactory<Program>
+    private sealed class Factory(IMongoDatabase db, IsolatedAuthControls controls, byte[] key, IIsolatedLogoutProbe? probe) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -40,12 +40,13 @@ public sealed class TransactionalLogoutHttpTests
                 services.RemoveAll<IMongoDatabase>(); services.AddSingleton<IMongoDatabase>(db);
                 services.RemoveAll<IMongoClient>(); services.AddSingleton<IMongoClient>(db.Client);
                 services.RemoveAll<ITokenRevocationRepository>(); services.AddSingleton<ITokenRevocationRepository>(controls);
+                if (probe is not null) services.AddSingleton<IIsolatedLogoutProbe>(probe);
                 services.AddScoped<IsolatedTransactionalLogout>(); // ONLY this test host
             });
         }
     }
 
-    private static async Task Lab(Func<HttpClient, IMongoDatabase, CancellationToken, Task> run, bool rejectMarker = false)
+    private static async Task Lab(Func<HttpClient, IMongoDatabase, CancellationToken, Task> run, bool rejectMarker = false, IIsolatedLogoutProbe? probe = null)
     {
         var uri = Environment.GetEnvironmentVariable("RUTITAS_AUTHREV019A_MONGO");
         if (uri is null || !Regex.IsMatch(uri, @"\Amongodb://127\.0\.0\.1:27032/\?directConnection=true&replicaSet=rs[a-f0-9]{12}\z"))
@@ -71,7 +72,7 @@ public sealed class TransactionalLogoutHttpTests
         var key = RandomNumberGenerator.GetBytes(32);
         try
         {
-            using var app = new Factory(db, controls, key);
+            using var app = new Factory(db, controls, key, probe);
             using var client = app.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(30);
             using var registered = await client.PostAsJsonAsync("/api/v1/auth/register", new { email = Email, password = Password, displayName = "Synthetic Logout" }, ct);
@@ -174,4 +175,123 @@ public sealed class TransactionalLogoutHttpTests
         Assert.Equal(before, await Row(db, token, ct));
         Assert.Equal(0L, await Markers(db).CountDocumentsAsync(FilterDefinition<RevokedToken>.Empty, cancellationToken: ct));
     });
+
+    // This is a test-only synthetic writer, not a connected recurring endpoint.
+    private static readonly TransactionOptions B1Tx = new(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority);
+
+    private sealed class B1Barrier : IIsolatedLogoutProbe
+    {
+        private int attempts;
+        private int visits;
+        public int Attempts => Volatile.Read(ref attempts);
+        public TaskCompletionSource<bool> Arrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void OnAttempt() => Interlocked.Increment(ref attempts);
+        public async Task BeforeCasAsync(CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref visits) != 1) return;
+            Arrived.TrySetResult(true);
+            await Release.Task.WaitAsync(ct);
+        }
+    }
+
+    // The token originates from real HTTP login. This helper simulates only the
+    // persisted-authority part of a protected writer; it is NOT an authenticator.
+    private static async Task<bool> B1ProtectedWrite(IMongoDatabase db, string raw,
+        B1Barrier? barrier, CancellationToken ct)
+    {
+        var jwt = Parse(raw);
+        var guard = new IsolatedAuthorizationRevisionStore(db);
+        var effects = db.GetCollection<BsonDocument>("guarded_test_effects");
+        var expectedVersion = long.Parse(jwt.Claims.Single(x => x.Type == "sessionVersion").Value,
+            System.Globalization.CultureInfo.InvariantCulture);
+        using var session = await db.Client.StartSessionAsync(cancellationToken: ct);
+        return await session.WithTransactionAsync(async (s, token) =>
+        {
+            barrier?.OnAttempt();
+            var current = await guard.ReadAsync(s, jwt.Subject, token);
+            if (current.Status != "active" || current.SessionVersion != expectedVersion ||
+                await Markers(db).Find(s, x => x.Jti == jwt.Id).AnyAsync(token)) return false;
+            if (barrier is not null) await barrier.BeforeCasAsync(token);
+            await guard.AcquireAsync(s, current, token);
+            await effects.InsertOneAsync(s, new BsonDocument("_id", "synthetic-effect"), cancellationToken: token);
+            return true;
+        }, B1Tx, ct);
+    }
+
+    [Fact] public Task B1_ProtectedCommitFirstForcesLogoutRetry()
+    {
+        var barrier = new B1Barrier();
+        return Lab(async (client, db, ct) =>
+        {
+            var token = await Login(client, ct);
+            await db.CreateCollectionAsync("guarded_test_effects", cancellationToken: ct);
+            var pending = Logout(client, token, ct);
+            try
+            {
+                await barrier.Arrived.Task.WaitAsync(TimeSpan.FromSeconds(8), ct);
+                Assert.True(await B1ProtectedWrite(db, token, null, ct));
+            }
+            finally { barrier.Release.TrySetResult(true); }
+            Assert.Equal(HttpStatusCode.NoContent, await pending);
+            Assert.True(barrier.Attempts >= 2, "Logout body must retry after stale snapshot.");
+            Assert.Equal(new BsonInt64(2), (await Row(db, token, ct))["AuthorizationRevision"]);
+            Assert.Equal(1L, await db.GetCollection<BsonDocument>("guarded_test_effects").CountDocumentsAsync(new BsonDocument(), cancellationToken: ct));
+            await VerifyMarker(db, token, ct);
+            Assert.Equal(1L, await Markers(db).CountDocumentsAsync(FilterDefinition<RevokedToken>.Empty, cancellationToken: ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, token, ct));
+        }, probe: barrier);
+    }
+
+    [Fact] public Task B1_LogoutCommitFirstDeniesRetriedProtectedWriter() => Lab(async (client, db, ct) =>
+    {
+        var token = await Login(client, ct);
+        await db.CreateCollectionAsync("guarded_test_effects", cancellationToken: ct);
+        var barrier = new B1Barrier();
+        var pending = B1ProtectedWrite(db, token, barrier, ct);
+        try
+        {
+            await barrier.Arrived.Task.WaitAsync(TimeSpan.FromSeconds(8), ct);
+            Assert.Equal(HttpStatusCode.NoContent, await Logout(client, token, ct));
+        }
+        finally { barrier.Release.TrySetResult(true); }
+        Assert.False(await pending);
+        Assert.True(barrier.Attempts >= 2, "Protected writer must retry after stale snapshot.");
+        Assert.Equal(new BsonInt64(1), (await Row(db, token, ct))["AuthorizationRevision"]);
+        Assert.Equal(0L, await db.GetCollection<BsonDocument>("guarded_test_effects").CountDocumentsAsync(new BsonDocument(), cancellationToken: ct));
+        await VerifyMarker(db, token, ct);
+    });
+
+    [Fact] public Task B1_ChangedSessionVersionDeniesRetriedLogout()
+    {
+        var barrier = new B1Barrier();
+        return Lab(async (client, db, ct) =>
+        {
+            var token = await Login(client, ct);
+            var jwt = Parse(token);
+            var pending = Logout(client, token, ct);
+            try
+            {
+                await barrier.Arrived.Task.WaitAsync(TimeSpan.FromSeconds(8), ct);
+                var guard = new IsolatedAuthorizationRevisionStore(db);
+                using var session = await db.Client.StartSessionAsync(cancellationToken: ct);
+                session.StartTransaction(B1Tx);
+                var current = await guard.ReadAsync(session, jwt.Subject, ct);
+                await guard.AcquireAsync(session, current, ct);
+                var changed = await Users(db).UpdateOneAsync(session, new BsonDocument("_id", jwt.Subject),
+                    new BsonDocument("$inc", new BsonDocument("SessionVersion", new BsonInt64(1))), cancellationToken: ct);
+                Assert.Equal(1L, changed.ModifiedCount);
+                await session.CommitTransactionAsync(ct);
+            }
+            finally { barrier.Release.TrySetResult(true); }
+            Assert.Equal(HttpStatusCode.Unauthorized, await pending);
+            Assert.True(barrier.Attempts >= 2, "Logout must revalidate after stale snapshot.");
+            var row = await Row(db, token, ct);
+            Assert.Equal(new BsonInt64(1), row["AuthorizationRevision"]);
+            Assert.Equal(new BsonInt64(2), row["SessionVersion"]);
+            Assert.Equal(0L, await Markers(db).CountDocumentsAsync(FilterDefinition<RevokedToken>.Empty, cancellationToken: ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, token, ct));
+            Assert.Equal(HttpStatusCode.OK, await Profile(client, await Login(client, ct), ct));
+        }, probe: barrier);
+    }
 }

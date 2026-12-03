@@ -24,19 +24,22 @@ public sealed class AuthController : ControllerBase
     private readonly IPasswordHasher<User> _passwordHasher;
     private readonly IConfiguration _configuration;
     private readonly ILogger<AuthController> _logger;
+    private readonly Rutitas.Api.Security.IsolatedTransactionalLogout? _transactional;
 
     public AuthController(
         IUserRepository users,
         ITokenRevocationRepository revocations,
         IPasswordHasher<User> passwordHasher,
         IConfiguration configuration,
-        ILogger<AuthController> logger)
+        ILogger<AuthController> logger,
+        Rutitas.Api.Security.IsolatedTransactionalLogout? transactional = null)
     {
         _users = users;
         _revocations = revocations;
         _passwordHasher = passwordHasher;
         _configuration = configuration;
         _logger = logger;
+        _transactional = transactional;
     }
 
     // ========================================
@@ -307,9 +310,7 @@ public sealed class AuthController : ControllerBase
         try
         {
             // Test-only opt-in. No registration in Program or existing API hosts.
-            var transactional = HttpContext.RequestServices
-                .GetService<Rutitas.Api.Security.IsolatedTransactionalLogout>();
-            if (transactional is not null)
+            if (_transactional is not null)
             {
                 var headers = Request.Headers.Authorization;
                 if (headers.Count != 1 ||
@@ -317,7 +318,7 @@ public sealed class AuthController : ControllerBase
                     !string.Equals(bearer.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase) ||
                     string.IsNullOrWhiteSpace(bearer.Parameter))
                     return Unauthorized();
-                if (!await transactional.RevokeAsync(bearer.Parameter, cancellationToken))
+                if (!await _transactional.RevokeAsync(bearer.Parameter, cancellationToken))
                     return Unauthorized();
                 return NoContent();
             }
