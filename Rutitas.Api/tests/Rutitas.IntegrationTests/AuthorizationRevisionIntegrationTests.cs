@@ -98,8 +98,13 @@ public sealed class AuthorizationRevisionIntegrationTests
         await repo.CreateAsync(user, ct);
         var existing = await repo.GetByIdAsync(user.Id, ct);
         Assert.NotNull(existing);
+        var created = await Read(rows, user.Id, ct);
+        Assert.Equal(BsonType.String, created["_id"].BsonType);
+        Assert.Equal(new BsonInt64(0), created["AuthorizationRevision"]);
+        // Deliberately recreate a historical row without materializing a migration.
+        await rows.UpdateOneAsync(new BsonDocument("_id", user.Id),
+            new BsonDocument("$unset", new BsonDocument("AuthorizationRevision", 1)), cancellationToken: ct);
         var before = await Read(rows, user.Id, ct);
-        Assert.Equal(BsonType.String, before["_id"].BsonType);
         Assert.False(before.Contains("AuthorizationRevision"));
         using var session = await client.StartSessionAsync(cancellationToken: ct);
         session.StartTransaction(Tx);
@@ -113,6 +118,7 @@ public sealed class AuthorizationRevisionIntegrationTests
         Assert.Equal(user.DisplayName, current.User.DisplayName);
         Assert.False(current.Authorization.LegacyMissing);
         Assert.Equal(1L, current.Authorization.Revision.Value);
+        Assert.Equal(1L, current.User.AuthorizationRevision);
         await session.CommitTransactionAsync(ct);
         var after = await Read(rows, user.Id, ct);
         Assert.Equal(new BsonInt64(1), after["AuthorizationRevision"]);

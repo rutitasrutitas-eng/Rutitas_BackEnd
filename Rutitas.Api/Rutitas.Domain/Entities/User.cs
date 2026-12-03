@@ -22,6 +22,10 @@ public class User
     // la eliminacion.
     public long SessionVersion { get; set; } = 1;
 
+    // Experimental persisted revision; independent of SessionVersion and not exposed in JSON.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public long AuthorizationRevision { get; set; } = 0L;
+
     // Fechas UTC de la eliminacion programada.
     public DateTime? DeletionRequestedAtUtc { get; set; }
 

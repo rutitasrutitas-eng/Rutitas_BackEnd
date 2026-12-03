@@ -16,6 +16,7 @@ using Rutitas.Infrastructure.Repositories;
 // INICIALIZACION
 // ========================================
 
+UserBsonMapping.EnsureRegistered();
 var builder = WebApplication.CreateBuilder(args);
 
 // Registro seguro del mapeo BSON.

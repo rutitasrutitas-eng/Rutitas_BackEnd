@@ -6,7 +6,7 @@ using Rutitas.Domain.Entities;
 
 namespace Rutitas.Infrastructure.Repositories;
 
-// Deliberately no DI registration. No change to the existing User writer/serializer.
+// Deliberately no DI registration. Uses the experimental centralized User serializer.
 // This primitive neither authenticates nor authorizes a caller; callers must abort
 // on any failure and independently verify JWT, authority and transaction outcome.
 public sealed record AuthorizationRevisionSnapshot(string UserId, string Status,
@@ -69,18 +69,16 @@ public sealed class IsolatedAuthorizationRevisionStore
     public async Task<AuthorizationRevisionSnapshot> ReadAsync(IClientSessionHandle session, string id, CancellationToken ct) =>
         Decode(await ReadRowAsync(session, id, ct));
 
-    // Transitional read-only adapter: validate the BSON guard first, then materialize the
-    // existing domain User separately. The authoritative revision remains in the snapshot.
-    // This does not make old binaries compatible or permit mixed writers.
+    // Read-only adapter: validate strict BSON first and compare the typed User to the snapshot.
+    // This does not permit mixed binaries or replacement writes from the projection.
     public async Task<IsolatedPersistedUser> ReadUserAsync(IClientSessionHandle session, string id, CancellationToken ct)
     {
         var row = await ReadRowAsync(session, id, ct);
         var authorization = Decode(row);
-        var projection = row.DeepClone().AsBsonDocument;
-        projection.Remove("AuthorizationRevision");
-        var user = BsonSerializer.Deserialize<User>(projection);
+        var user = BsonSerializer.Deserialize<User>(row);
         if (!string.Equals(user.Id, authorization.UserId, StringComparison.Ordinal) ||
             user.SessionVersion != authorization.SessionVersion ||
+            user.AuthorizationRevision != authorization.Revision.Value ||
             !string.Equals(user.Status, authorization.Status, StringComparison.Ordinal))
             throw new InvalidOperationException("Typed authority projection mismatch.");
         return new(user, authorization);
