@@ -21,6 +21,7 @@ using Xunit;
 
 namespace Rutitas.IntegrationTests;
 
+[Collection("019B commit fault tests")]
 public sealed class TransactionalLogoutHttpTests
 {
     private const string Password = "Synthetic-test-only-2026!";

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using MongoDB.Driver.Core.Events;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
@@ -19,6 +21,10 @@ using Xunit;
 
 namespace Rutitas.IntegrationTests;
 
+[CollectionDefinition("019B commit fault tests", DisableParallelization = true)]
+public sealed class TransitionCommitFaultCollection { }
+
+[Collection("019B commit fault tests")]
 public sealed class TransactionalRecoveryHttpTests
 {
     private const string Password = "Synthetic-test-only-2026!";
@@ -52,12 +58,14 @@ public sealed class TransactionalRecoveryHttpTests
         }
     }
 
-    private static async Task Lab(Func<HttpClient, IMongoDatabase, CancellationToken, Task> run, IIsolatedLogoutProbe? logoutProbe = null, IIsolatedDeletionProbe? deletionProbe = null, bool admitted = true)
+    private static async Task Lab(Func<HttpClient, IMongoDatabase, CancellationToken, Task> run, IIsolatedLogoutProbe? logoutProbe = null, IIsolatedDeletionProbe? deletionProbe = null, bool admitted = true, Action<MongoClientSettings>? configureMongo = null)
     {
         var uri = Environment.GetEnvironmentVariable("RUTITAS_AUTHREV019A_MONGO");
         if (uri is null || !Regex.IsMatch(uri, @"\Amongodb://127\.0\.0\.1:27032/\?directConnection=true&replicaSet=rs[a-f0-9]{12}\z"))
             throw new InvalidOperationException("Dedicated synthetic replica set required.");
-        using var mongo = new MongoClient(uri);
+        var settings = MongoClientSettings.FromConnectionString(uri);
+        configureMongo?.Invoke(settings);
+        using var mongo = new MongoClient(settings);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var ct = timeout.Token;
         var hello = await mongo.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1), cancellationToken: ct);
@@ -216,4 +224,158 @@ public sealed class TransactionalRecoveryHttpTests
         Assert.Equal(HttpStatusCode.Unauthorized, await Cancel(client, old, ct));
         Assert.Equal(before, await Row(db, old, ct));
     });
+
+    // The fault window is armed only after prerequisite HTTP calls finish.
+    private sealed class TransitionCommitMonitor
+    {
+        public string AppName { get; } = "rutitas-transition-fault-" + Guid.NewGuid().ToString("N");
+        private int armed, uncertain, writes;
+        public int Uncertain => Volatile.Read(ref uncertain);
+        public int Writes => Volatile.Read(ref writes);
+        public ConcurrentQueue<string> Commits { get; } = new();
+        public void Arm() => Volatile.Write(ref armed, 1);
+        public void Disarm() => Volatile.Write(ref armed, 0);
+        public void Configure(MongoClientSettings settings)
+        {
+            var expected = Environment.GetEnvironmentVariable("RUTITAS_LOGOUT_COMMIT_FAULT_LAB");
+            if (string.IsNullOrEmpty(expected) || expected != settings.ReplicaSetName)
+                throw new InvalidOperationException("Explicit dedicated commit fault lab required.");
+            settings.ApplicationName = AppName;
+            settings.ClusterConfigurator = cb =>
+            {
+                cb.Subscribe<CommandStartedEvent>(e =>
+                {
+                    if (Volatile.Read(ref armed) == 0) return;
+                    if (e.CommandName == "commitTransaction")
+                        Commits.Enqueue(e.Command["lsid"].ToJson() + ":" + e.Command["txnNumber"].AsInt64);
+                    if ((e.CommandName == "update" || e.CommandName == "findAndModify") &&
+                        e.Command.TryGetValue("autocommit", out var auto) && auto.IsBoolean && !auto.AsBoolean)
+                        Interlocked.Increment(ref writes);
+                });
+                cb.Subscribe<CommandSucceededEvent>(e =>
+                {
+                    if (Volatile.Read(ref armed) != 0 && e.CommandName == "commitTransaction" &&
+                        e.Reply.TryGetValue("writeConcernError", out var wc) && wc.IsBsonDocument &&
+                        wc.AsBsonDocument.GetValue("code", -1).ToInt32() == 64)
+                        Interlocked.Increment(ref uncertain);
+                });
+            };
+        }
+        public async Task<T> Run<T>(IMongoDatabase db, bool persistent, Func<Task<T>> action, CancellationToken ct)
+        {
+            var admin = db.Client.GetDatabase("admin");
+            BsonValue mode = persistent ? new BsonString("alwaysOn") : new BsonDocument("times", 1);
+            var data = new BsonDocument {
+                { "failCommands", new BsonArray { "commitTransaction" } }, { "appName", AppName },
+                { "writeConcernError", new BsonDocument { { "code", 64 }, { "codeName", "WriteConcernFailed" }, { "errmsg", "Synthetic commit acknowledgement uncertainty" } } }
+            };
+            if (persistent) { data.Add("blockConnection", true); data.Add("blockTimeMS", 250); }
+            T result;
+            try
+            {
+                var enabled = await admin.RunCommandAsync<BsonDocument>(new BsonDocument {
+                    { "configureFailPoint", "failCommand" }, { "mode", mode }, { "data", data }
+                }, cancellationToken: ct);
+                Assert.Equal(1.0, enabled["ok"].ToDouble());
+                Arm();
+                result = await action();
+            }
+            finally
+            {
+                Disarm();
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await admin.RunCommandAsync<BsonDocument>(new BsonDocument {
+                    { "configureFailPoint", "failCommand" }, { "mode", "off" }
+                }, cancellationToken: cleanup.Token);
+            }
+            Assert.True(Uncertain >= 1, "Must observe commit write concern error 64.");
+            var commits = Commits.ToArray();
+            Assert.True(commits.Length >= 2, "Must retry commit.");
+            Assert.Single(commits.Distinct(StringComparer.Ordinal));
+            Assert.Equal(2, Writes); // CAS and one state/token mutation; no replay of the body.
+            return result;
+        }
+    }
+
+    private static Task<BsonDocument> MajorityRow(IMongoDatabase db, string jwt, CancellationToken ct) =>
+        Users(db).WithReadPreference(ReadPreference.Primary).WithReadConcern(ReadConcern.Majority)
+            .Find(new BsonDocument("_id", Parse(jwt).Subject)).SingleAsync(ct);
+
+    [Fact] public Task C05_DeleteRecoverable() => C05_Delete(false);
+    [Fact] public Task C05_DeletePersistent() => C05_Delete(true);
+    private static Task C05_Delete(bool persistent)
+    {
+        var monitor = new TransitionCommitMonitor();
+        return Lab(async (client, db, ct) =>
+        {
+            var a = await Login(client, ct); var b = await Login(client, ct);
+            var response = await monitor.Run(db, persistent, () => Delete(client, a, ct), ct);
+            Assert.Equal(persistent ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Accepted, response);
+            var row = await MajorityRow(db, a, ct);
+            Authority(row, 1, 2, "pending_deletion");
+            Assert.Equal(TimeSpan.FromDays(7), row["DeleteAfterUtc"].AsBsonDateTime.ToUniversalTime() - row["DeletionRequestedAtUtc"].AsBsonDateTime.ToUniversalTime());
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, a, ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, b, ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Delete(client, a, ct));
+            Assert.Equal(row, await MajorityRow(db, a, ct));
+        }, configureMongo: monitor.Configure);
+    }
+    [Fact] public Task C05_IssueRecoverable() => C05_Issue(false);
+    [Fact] public Task C05_IssuePersistent() => C05_Issue(true);
+    private static Task C05_Issue(bool persistent)
+    {
+        var monitor = new TransitionCommitMonitor();
+        return Lab(async (client, db, ct) =>
+        {
+            var old = await Pending(client, ct);
+            using var response = await monitor.Run(db, persistent, () => client.PostAsJsonAsync("/api/v1/auth/deletion/recovery", new { email = Email, password = Password }, ct), ct);
+            Assert.Equal(persistent ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, response.StatusCode);
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            var row = await MajorityRow(db, old, ct);
+            Authority(row, 2, 2, "pending_deletion");
+            var hash = row["RecoveryTokenHash"].AsString;
+            Assert.True(hash.Length == 64 && hash.All(Uri.IsHexDigit));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, old, ct));
+            if (persistent)
+            {
+                Assert.False(json.RootElement.TryGetProperty("recoveryToken", out _));
+                // A NEW explicit authenticated issuance is allowed; never replay the old response.
+                var fresh = await Issue(client, ct);
+                var freshRow = await MajorityRow(db, old, ct);
+                Authority(freshRow, 3, 2, "pending_deletion");
+                Assert.NotEqual(hash, freshRow["RecoveryTokenHash"].AsString);
+                Assert.Equal(Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(fresh))), freshRow["RecoveryTokenHash"].AsString);
+                Assert.Equal(HttpStatusCode.OK, await Status(client, fresh, ct));
+            }
+            else
+            {
+                var recovery = json.RootElement.GetProperty("recoveryToken").GetString()!;
+                Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(recovery))));
+                Assert.Equal(HttpStatusCode.OK, await Status(client, recovery, ct));
+                Assert.Equal(row, await MajorityRow(db, old, ct));
+            }
+        }, configureMongo: monitor.Configure);
+    }
+    [Fact] public Task C05_CancelRecoverable() => C05_Cancel(false);
+    [Fact] public Task C05_CancelPersistent() => C05_Cancel(true);
+    private static Task C05_Cancel(bool persistent)
+    {
+        var monitor = new TransitionCommitMonitor();
+        return Lab(async (client, db, ct) =>
+        {
+            var old = await Pending(client, ct); var recovery = await Issue(client, ct);
+            var response = await monitor.Run(db, persistent, () => Cancel(client, recovery, ct), ct);
+            Assert.Equal(persistent ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, response);
+            var row = await MajorityRow(db, old, ct);
+            Authority(row, 3, 3, "active");
+            foreach (var field in new[] { "RecoveryTokenHash", "RecoveryTokenExpiresAtUtc", "DeleteAfterUtc", "DeletionRequestedAtUtc" })
+                Assert.False(row.Contains(field));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Cancel(client, recovery, ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, old, ct));
+            var after = await MajorityRow(db, old, ct);
+            Assert.Equal(row, after);
+            Assert.Equal(HttpStatusCode.OK, await Profile(client, await Login(client, ct), ct));
+            Authority(await MajorityRow(db, old, ct), 3, 3, "active");
+        }, configureMongo: monitor.Configure);
+    }
 }
