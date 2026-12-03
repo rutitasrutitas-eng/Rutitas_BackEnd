@@ -1,3 +1,5 @@
+using MongoDB.Driver.Core.Events;
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
@@ -46,12 +48,14 @@ public sealed class TransactionalLogoutHttpTests
         }
     }
 
-    private static async Task Lab(Func<HttpClient, IMongoDatabase, CancellationToken, Task> run, bool rejectMarker = false, IIsolatedLogoutProbe? probe = null)
+    private static async Task Lab(Func<HttpClient, IMongoDatabase, CancellationToken, Task> run, bool rejectMarker = false, IIsolatedLogoutProbe? probe = null, Action<MongoClientSettings>? configureMongo = null)
     {
         var uri = Environment.GetEnvironmentVariable("RUTITAS_AUTHREV019A_MONGO");
         if (uri is null || !Regex.IsMatch(uri, @"\Amongodb://127\.0\.0\.1:27032/\?directConnection=true&replicaSet=rs[a-f0-9]{12}\z"))
             throw new InvalidOperationException("Dedicated synthetic replica set required.");
-        using var mongo = new MongoClient(uri);
+        var mongoSettings = MongoClientSettings.FromConnectionString(uri);
+        configureMongo?.Invoke(mongoSettings);
+        using var mongo = new MongoClient(mongoSettings);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var ct = timeout.Token;
         var hello = await mongo.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1), cancellationToken: ct);
@@ -293,5 +297,103 @@ public sealed class TransactionalLogoutHttpTests
             Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, token, ct));
             Assert.Equal(HttpStatusCode.OK, await Profile(client, await Login(client, ct), ct));
         }, probe: barrier);
+    }
+
+    // B2: local fault lab only. No changes to the production transaction implementation.
+    private sealed class B2Probe : IIsolatedLogoutProbe
+    {
+        private int attempts;
+        public int Attempts => Volatile.Read(ref attempts);
+        public void OnAttempt() => Interlocked.Increment(ref attempts);
+        public Task BeforeCasAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class B2Monitor
+    {
+        public string AppName { get; } = "rutitas-logout-fault-" + Guid.NewGuid().ToString("N");
+        public ConcurrentQueue<string> CommitIdentities { get; } = new();
+        private int uncertainReplies;
+        public int UncertainReplies => Volatile.Read(ref uncertainReplies);
+        public void Configure(MongoClientSettings settings)
+        {
+            var expected = Environment.GetEnvironmentVariable("RUTITAS_LOGOUT_COMMIT_FAULT_LAB");
+            if (string.IsNullOrEmpty(expected) || expected != settings.ReplicaSetName)
+                throw new InvalidOperationException("Explicit dedicated commit fault lab required.");
+            settings.ApplicationName = AppName;
+            settings.ClusterConfigurator = cb =>
+            {
+                cb.Subscribe<CommandStartedEvent>(e =>
+                {
+                    if (e.CommandName == "commitTransaction")
+                        CommitIdentities.Enqueue(e.Command["lsid"].ToJson() + ":" + e.Command["txnNumber"].AsInt64);
+                });
+                cb.Subscribe<CommandSucceededEvent>(e =>
+                {
+                    if (e.CommandName == "commitTransaction" &&
+                        e.Reply.TryGetValue("writeConcernError", out var wc) && wc.IsBsonDocument &&
+                        wc.AsBsonDocument.GetValue("code", -1).ToInt32() == 64)
+                        Interlocked.Increment(ref uncertainReplies);
+                });
+            };
+        }
+    }
+
+    [Fact] public Task B2_RecoverableCommitUncertainty() => B2_Run(false);
+    [Fact] public Task B2_PersistentCommitUncertainty() => B2_Run(true);
+    private static Task B2_Run(bool persistent)
+    {
+        var probe = new B2Probe();
+        var monitor = new B2Monitor();
+        return Lab(async (client, db, ct) =>
+        {
+            var first = await Login(client, ct);
+            var second = await Login(client, ct);
+            var admin = db.Client.GetDatabase("admin");
+            // writeConcernError is injected into the commit reply, rather than replacing
+            // the execution with an errorCode. No token or session identifier is logged.
+            BsonValue mode = persistent ? new BsonString("alwaysOn") : new BsonDocument("times", 1);
+            var data = new BsonDocument
+            {
+                { "failCommands", new BsonArray { "commitTransaction" } },
+                { "appName", monitor.AppName },
+                { "writeConcernError", new BsonDocument { { "code", 64 }, { "codeName", "WriteConcernFailed" }, { "errmsg", "Synthetic commit acknowledgement uncertainty" } } }
+            };
+            if (persistent) { data.Add("blockConnection", true); data.Add("blockTimeMS", 250); }
+            HttpStatusCode response;
+            try
+            {
+                var enabled = await admin.RunCommandAsync<BsonDocument>(new BsonDocument
+                {
+                    { "configureFailPoint", "failCommand" }, { "mode", mode }, { "data", data }
+                }, cancellationToken: ct);
+                Assert.Equal(1.0, enabled["ok"].ToDouble());
+                response = await Logout(client, first, ct);
+            }
+            finally
+            {
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await admin.RunCommandAsync<BsonDocument>(new BsonDocument
+                {
+                    { "configureFailPoint", "failCommand" }, { "mode", "off" }
+                }, cancellationToken: cleanup.Token);
+            }
+            Assert.True(monitor.UncertainReplies >= 1, "Must observe a real commit write concern error 64.");
+            var commits = monitor.CommitIdentities.ToArray();
+            Assert.True(commits.Length >= 2, "Must retry the commit command.");
+            Assert.Single(commits.Distinct(StringComparer.Ordinal));
+            Assert.Equal(1, probe.Attempts);
+            Assert.Equal(persistent ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NoContent, response);
+            var user = await Users(db).WithReadPreference(ReadPreference.Primary).WithReadConcern(ReadConcern.Majority)
+                .Find(new BsonDocument("_id", Parse(first).Subject)).SingleAsync(ct);
+            Assert.Equal(new BsonInt64(1), user["AuthorizationRevision"]);
+            Assert.Equal(new BsonInt64(1), user["SessionVersion"]);
+            Assert.Equal(1L, await Markers(db).WithReadConcern(ReadConcern.Majority)
+                .CountDocumentsAsync(FilterDefinition<RevokedToken>.Empty, cancellationToken: ct));
+            await VerifyMarker(db, first, ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, await Profile(client, first, ct));
+            Assert.Equal(HttpStatusCode.OK, await Profile(client, second, ct));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Logout(client, first, ct));
+            Assert.Equal(new BsonInt64(1), (await Row(db, first, ct))["AuthorizationRevision"]);
+        }, probe: probe, configureMongo: monitor.Configure);
     }
 }

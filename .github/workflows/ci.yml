@@ -233,7 +233,7 @@ jobs:
           set -euo pipefail
           docker run -d --rm --name rutitas-authrev019a-ci \
             -p 127.0.0.1:27032:27017 mongo:7.0 \
-            --replSet rs000000000001 --bind_ip_all
+            --replSet rs000000000001 --bind_ip_all --setParameter enableTestCommands=1
           ready=false
           for attempt in $(seq 1 60); do
             if docker exec rutitas-authrev019a-ci mongosh --quiet \
@@ -250,6 +250,7 @@ jobs:
             if docker exec rutitas-authrev019a-ci mongosh --quiet \
               --eval 'db.hello().isWritablePrimary' 2>/dev/null | grep -qx 'true'; then
               echo 'RUTITAS_AUTHREV019A_MONGO=mongodb://127.0.0.1:27032/?directConnection=true&replicaSet=rs000000000001' >> "$GITHUB_ENV"
+              echo 'RUTITAS_LOGOUT_COMMIT_FAULT_LAB=rs000000000001' >> "$GITHUB_ENV"
               exit 0
             fi
             sleep 2
