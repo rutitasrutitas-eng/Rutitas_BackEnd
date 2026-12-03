@@ -17,15 +17,18 @@ public sealed class AccountDeletionController : ControllerBase
     private readonly IAccountDeletionRepository _deletions;
     private readonly ILogger<AccountDeletionController> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly Rutitas.Api.Security.IsolatedTransactionalDeletion? _transactional;
 
     public AccountDeletionController(
         IAccountDeletionRepository deletions,
         ILogger<AccountDeletionController> logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        Rutitas.Api.Security.IsolatedTransactionalDeletion? transactional = null)
     {
         _deletions = deletions;
         _logger = logger;
         _timeProvider = timeProvider;
+        _transactional = transactional;
     }
 
     // BACKEND-DELETE-001
@@ -64,11 +67,30 @@ public sealed class AccountDeletionController : ControllerBase
 
         try
         {
-            var result = await _deletions.ScheduleDeletionAsync(
-                userId,
-                sessionVersion,
-                requestedAtUtc,
-                cancellationToken);
+            Rutitas.Domain.Entities.User? result;
+            if (_transactional is not null)
+            {
+                var headers = Request.Headers.Authorization;
+                if (headers.Count != 1 ||
+                    !System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(headers[0], out var bearer) ||
+                    !string.Equals(bearer.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrWhiteSpace(bearer.Parameter)) return Unauthorized();
+                try
+                {
+                    result = await _transactional.ScheduleAsync(bearer.Parameter, userId, sessionVersion, requestedAtUtc, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                {
+                    _logger.LogError("Experimental deletion failed: {ErrorType}", ex.GetType().Name);
+                    return StatusCode(503, new ProblemDetails { Title = "Account deletion temporarily unavailable.", Status = 503 });
+                }
+                if (result is null) return Unauthorized(new ProblemDetails { Title = "Invalid authentication token.", Status = 401 });
+            }
+            else
+            {
+                result = await _deletions.ScheduleDeletionAsync(userId, sessionVersion, requestedAtUtc, cancellationToken);
+            }
 
             if (result is null)
             {

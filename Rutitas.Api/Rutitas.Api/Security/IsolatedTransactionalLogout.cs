@@ -40,9 +40,9 @@ public sealed class IsolatedTransactionalLogout
             .WithReadConcern(ReadConcern.Majority).WithWriteConcern(WriteConcern.WMajority);
     }
 
-    private sealed record Authority(string Subject, string Jti, long SessionVersion, DateTime ExpiresAtUtc);
+    internal sealed record Authority(string Subject, string Jti, long SessionVersion, DateTime ExpiresAtUtc);
 
-    private Authority? Validate(string rawToken)
+    internal static Authority? ValidateAuthority(string rawToken, IOptionsMonitor<JwtBearerOptions> jwtOptions)
     {
         var parameters = jwtOptions.Get(JwtBearerDefaults.AuthenticationScheme).TokenValidationParameters.Clone();
         if (!parameters.ValidateIssuer || !parameters.ValidateAudience || !parameters.ValidateLifetime ||
@@ -84,7 +84,7 @@ public sealed class IsolatedTransactionalLogout
         return await session.WithTransactionAsync(async (s, token) =>
         {
             probe?.OnAttempt();
-            var authority = Validate(rawToken); // cryptographic/lifetime validation on EVERY body attempt
+            var authority = ValidateAuthority(rawToken, jwtOptions); // cryptographic/lifetime validation on EVERY body attempt
             if (authority is null) return false;
             var current = await guard.ReadAsync(s, authority.Subject, token);
             if (current.Status != "active" || current.SessionVersion != authority.SessionVersion)
