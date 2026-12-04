@@ -120,3 +120,7 @@ El equipo comunicó que el profesor **requiere una base NoSQL** y permite elegir
 - [Decisiones aún abiertas](docs/decisiones-pendientes.md).
 
 **Separación de fases:** estos anexos no forman parte de `specs/000-arquitectura-base/`, no son especificaciones funcionales aprobadas, no alteran los 11 requisitos ni autorizan implementar, desplegar o ejecutar tareas. La entrega académica SDD sigue restringida a arquitectura base.
+
+## Corte técnico del 4 de diciembre de 2026
+
+El [corte de Backend](docs/CORTE_BACKEND_2026-12-04.md) registra los SHA, el alcance de Unidad II, las pruebas, los resultados de laboratorio y los pendientes de integración y despliegue.
