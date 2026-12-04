@@ -1,0 +1,205 @@
+{
+  "status": "PASS_LAB_ONLY",
+  "source_main": "ffe93e73381a556ba0ffff48172599fbfd4f51ce",
+  "integration_main": "7244b1698dcc6c18c1b260599ef452b21ffd26c7",
+  "source_c08": "6c2a0792626ccc4c61c399de2f8aae7ca50904be",
+  "source_modules": {
+    "feature/recurring-publications-a": "5e731c6c36b57151669c640c8cb17e92f930bb5d",
+    "feature/recurring-trip-instances-b": "ca4b90bfe7773de4c9fb2dba3ae1dbaf804b2aac",
+    "feature/recurring-bookings-c": "d98165fa1e594793db83214ea024a3d1a6119073"
+  },
+  "contract_source": "41ce2b8965524085b19c4928f99bd761d90bb5b5",
+  "total_distinct": 225,
+  "prior": 211,
+  "new_combined": 14,
+  "suites": [
+    {
+      "name": "Integrated-Unit",
+      "count": 156,
+      "sha256": "DA14216D3911F6AC9F27569698E355182EAB18E296C1BB66EE912EB3597105AD"
+    },
+    {
+      "name": "Integrated-Previous",
+      "count": 55,
+      "sha256": "FEB57CF93E89804A0F7B1D9AB60AE487A14CCE3777EF481851E323490CE5B6D6"
+    },
+    {
+      "name": "Integrated-New",
+      "count": 6,
+      "sha256": "ABA6BAC3F33BABCD73BC7E1751CB1D2D206BCAC7743A2953AC02270935ACD124"
+    },
+    {
+      "name": "Integrated-Lab02",
+      "count": 8,
+      "sha256": "4E24255C78C4B500818BF708ED48A411228705EFDF4F6FEFB4E1E1C44D4C5D64"
+    }
+  ],
+  "joint_cases": [
+    {
+      "case": "AbortLeavesNoBusinessEffectAndBlocksRetry",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-New.trx"
+    },
+    {
+      "case": "CancellationRestoresSeatsAndAllowsNewIntent",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-New.trx"
+    },
+    {
+      "case": "ChangedConditionsRejectOldAcceptance",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-New.trx"
+    },
+    {
+      "case": "ConcurrentTwoSeatRequestsCannotOversellThreeSeats",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-New.trx"
+    },
+    {
+      "case": "MultiSeatBookingAndAuthorizedReplay",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-New.trx"
+    },
+    {
+      "case": "UnknownPickupAndCutoffRejectWithoutDebit",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-New.trx"
+    },
+    {
+      "case": "ConcurrentFullCancellationAndReservationRemainConsistent",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-Lab02.trx"
+    },
+    {
+      "case": "FifteenMinuteBoundaryAndUnrelatedResources",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-Lab02.trx"
+    },
+    {
+      "case": "ForeignOwnerAndDepartureBoundaryDoNotCancel",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-Lab02.trx"
+    },
+    {
+      "case": "FullCancellationRestoresAllSeatsAndRecordsEventsOnce",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-Lab02.trx"
+    },
+    {
+      "case": "FullCancellationRollbackKeepsBookingsAndAssignment",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-Lab02.trx"
+    },
+    {
+      "case": "ResourceGuardRejectsConcurrentOverlap",
+      "outcome": "Passed",
+      "count": 2,
+      "suite": "Integrated-Lab02.trx"
+    },
+    {
+      "case": "StaleVersionCannotCancelNewReservations",
+      "outcome": "Passed",
+      "count": 1,
+      "suite": "Integrated-Lab02.trx"
+    }
+  ],
+  "source_hashes": {
+    "Rutitas.Api/tests/Rutitas.IntegrationTests/RecurringIntegratedLabTests.cs": "E2CA2A31361C11E3B92FB88E23872AC10DE360EF0CC24CFF74422219D693BB71",
+    "Rutitas.Api/tests/Rutitas.IntegrationTests/RecurringIntegratedLab02Tests.cs": "F1405EFF6CD3AF57B2D4FB0C0268EF3EE01A9AA88E0EE853A3F4E656620B4F82"
+  },
+  "original_manifest_hashes": [
+    "4080B20DF587C69D2250617F013906E52703584D65B8BB69625A7502E496A65B",
+    "0E31AAEF3D3DA93BCB1CADBF3E0B341770EDA9F3F2B2C0791F56DD288452DD57"
+  ],
+  "prior_ci_observed_success": {
+    "12": [
+      77,
+      "41ce2b8965524085b19c4928f99bd761d90bb5b5",
+      "46590373613"
+    ],
+    "13": [
+      82,
+      "85d5b5bee39454306793f4dd388cbbc96771526b",
+      "46597651362"
+    ],
+    "14": [
+      76,
+      "7ee6acc8ee109c3d2f9387566d73e1f04dde63c3",
+      "46587198559"
+    ],
+    "15": [
+      83,
+      "5e731c6c36b57151669c640c8cb17e92f930bb5d",
+      "46599424131"
+    ],
+    "16": [
+      79,
+      "ca4b90bfe7773de4c9fb2dba3ae1dbaf804b2aac",
+      "46593583889"
+    ],
+    "17": [
+      80,
+      "d98165fa1e594793db83214ea024a3d1a6119073",
+      "46594369785"
+    ],
+    "18": [
+      88,
+      "6c2a0792626ccc4c61c399de2f8aae7ca50904be",
+      "46604172606"
+    ]
+  },
+  "additional_ci_at_cut": {
+    "19": [
+      91,
+      "8ff109592274c6e5ac90de6a133a7927ff3c66a2",
+      "46687584860",
+      "success"
+    ],
+    "20": [
+      92,
+      "48bd70dd4711808b96b7f506f3089732668aa4af",
+      "46689921787",
+      "success"
+    ],
+    "14": [
+      93,
+      "bbce0ed570ee9381edc19dcf196f96d9e1b012e0",
+      "46693158077",
+      "success"
+    ]
+  },
+  "merged_prs_at_cut": {
+    "19": "e1ea487d99df923a6ff01ccb372e1e9c9cc668cd",
+    "20": "7244b1698dcc6c18c1b260599ef452b21ffd26c7"
+  },
+  "main_ci_at_cut": {
+    "94": [
+      "46694221992",
+      "cancelled"
+    ],
+    "95": [
+      "46694379635",
+      "success"
+    ]
+  },
+  "coordination_reported_disposition": "PASS_LAB_ONLY",
+  "official_acceptance": "NOT_RUN",
+  "gate_sdd1": "NO APROBADO",
+  "limitations": "Local report derived from verified original TRX and manifests; raw evidence retained internally. Not a new run or certification. No product writes, deployment or real data.",
+  "academic_report": {
+    "path": "specs/017-backend-recurring-functional-01/Rutitas_Entrega_Backend_2026-12-01.md",
+    "sha256": "A8492028AAD90DB2AFC6D5DAA29F9227B2AA2D0EA7C5BA3230F4E6447955AE59",
+    "normalization": "UTF-8 LF"
+  }
+}
