@@ -168,3 +168,7 @@ se ha efectuado en el momento de este registro.
 Auditoria nativa y CI Linux pendientes.
 Merge, Azure real y produccion: NO-GO.
 Presupuesto adicional autorizado: 0 MXN.
+
+## Corte técnico Backend · 2026-12-04
+
+Se documentaron las 497 pruebas de Backend en `e9967a75`, la validación de dos instancias en laboratorio y el catálogo Android `labInt05` contra INT04.7. El [corte y su matriz](docs/CORTE_BACKEND_2026-12-04.md) conservan el ambiente y la revisión de cada resultado.
