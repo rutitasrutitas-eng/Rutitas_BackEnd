@@ -27,3 +27,29 @@ Trazabilidad documental candidata.
 
 No constituye evidencia de cumplimiento funcional,
 seguridad aprobada o cierre formal de gates.
+
+
+## Trazabilidad de implementacion experimental
+
+| Capacidad | Artefacto principal | Evidencia |
+|---|---|---|
+| Proveedor sintetico | MockContentSafetyProvider.cs | ContentSafetyCoreTests |
+| Politica candidata | ModerationPolicy.cs | ContentSafetyCoreTests |
+| Texto | ContentModerationService.cs | ContentSafetyTextHttpTests |
+| Unicode | ModerationTextValidation.cs | ContentSafetyUnicodeTests |
+| JSON estricto | ModerationTextJsonConverter.cs | ContentSafetyStrictJsonHttpTests |
+| Imagen | ImageModerationService.cs | ContentSafetyImageHttpTests |
+| Decodificacion | SkiaImageContentValidator.cs | ContentSafetyImageValidatorTests |
+| Estructura PNG | PngStructureValidator.cs | ContentSafetyImageValidatorTests |
+| Estructura JPEG | JpegStructureValidator.cs | ContentSafetyImageValidatorTests |
+| Vinculacion | ModerationBinding.cs | ContentSafetyDecisionTests |
+| Reutilizacion | ModerationDecisionStore.cs | ContentSafetyImageDecisionTests |
+| Limites HTTP | ModerationBodyLimitMiddleware.cs | ContentSafetyBodyLimitHttpTests |
+| Fallos upstream | Servicios de moderacion | ContentSafetyProviderFailureHttpTests |
+| Aislamiento | ContentSafetyRuntime.cs | ContentSafetyRuntimeTests |
+
+Evidencia consolidada:
+evidencias/mock-2026-11-27/README.md
+
+Esta trazabilidad complementa la matriz documental
+existente y no acredita todos los requisitos productivos.

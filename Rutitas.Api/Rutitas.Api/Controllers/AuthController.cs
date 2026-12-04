@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Rutitas.Application.Exceptions;
 using Rutitas.Application.Interfaces;
@@ -24,19 +25,22 @@ public sealed class AuthController : ControllerBase
     private readonly IPasswordHasher<User> _passwordHasher;
     private readonly IConfiguration _configuration;
     private readonly ILogger<AuthController> _logger;
+    private readonly IHostEnvironment? _environment;
 
     public AuthController(
         IUserRepository users,
         ITokenRevocationRepository revocations,
         IPasswordHasher<User> passwordHasher,
         IConfiguration configuration,
-        ILogger<AuthController> logger)
+        ILogger<AuthController> logger,
+        IHostEnvironment? environment = null)
     {
         _users = users;
         _revocations = revocations;
         _passwordHasher = passwordHasher;
         _configuration = configuration;
         _logger = logger;
+        _environment = environment;
     }
 
     // ========================================
@@ -65,6 +69,23 @@ public sealed class AuthController : ControllerBase
             !new EmailAddressAttribute().IsValid(email))
         {
             errors["email"] = ["Invalid email address."];
+        }
+
+        // The reserved synthetic domain is available only in Testing.
+        // No changes to the existing validation of other email domains.
+        var at = email.LastIndexOf('@');
+        if (at >= 0)
+        {
+            var domain = email[(at + 1)..];
+            var canonical = domain.TrimEnd('.');
+            var synthetic = canonical == "example.test" ||
+                canonical.EndsWith(".example.test", StringComparison.Ordinal);
+            if (synthetic && (domain != "example.test" ||
+                !string.Equals(_environment?.EnvironmentName,
+                    "Testing", StringComparison.OrdinalIgnoreCase)))
+            {
+                errors["email"] = ["Invalid email address."];
+            }
         }
 
         if (password.Length < 12 ||
