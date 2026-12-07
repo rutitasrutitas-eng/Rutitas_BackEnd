@@ -64,6 +64,18 @@ public sealed class PublicationService(IPublishedRouteRepository repository, IPu
         CancellationToken cancellationToken = default)
     {
         await RequireActorAsync(actorId, cancellationToken);
+        var item = PrepareCreation(actorId, input);
+        if (!await authority.CanWriteAsync(actorId, item, cancellationToken)) throw Forbidden();
+        if (!await repository.TryInsertAsync(item, cancellationToken))
+            throw new PublicationRuleException("TEMPORARILY_UNAVAILABLE", 503);
+        return ToView(item, true, true);
+    }
+
+    // Build and validate the proposal before consulting the server-side write authority.
+    public static PublishedRoute PrepareCreation(string actorId, CreatePublication input)
+    {
+        if (string.IsNullOrWhiteSpace(actorId))
+            throw new PublicationRuleException("UNAUTHENTICATED", 401);
         if (input is null || input.PickupPoints.IsDefaultOrEmpty || input.PickupPoints.Length > 20)
             throw Invalid();
         var pickup = ImmutableArray.CreateBuilder<PublicationPickupPoint>();
@@ -80,10 +92,7 @@ public sealed class PublicationService(IPublishedRouteRepository repository, IPu
             input.DefaultOperationalDurationMinutes, input.DefaultWaitMinutes,
             pickup.OrderBy(x => x.Order).ToImmutableArray(), "PUBLISHED", 1);
         Validate(item);
-        if (!await authority.CanWriteAsync(actorId, item, cancellationToken)) throw Forbidden();
-        if (!await repository.TryInsertAsync(item, cancellationToken))
-            throw new PublicationRuleException("TEMPORARILY_UNAVAILABLE", 503);
-        return ToView(item, true, true);
+        return item;
     }
 
     public async Task<PublicationView> UpdateIsolatedAsync(string actorId, string id, UpdatePublication input,

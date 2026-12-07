@@ -6,6 +6,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Rutitas.Application.RecurringPublications;
+using Rutitas.Domain.Entities;
+using Rutitas.Infrastructure.Repositories;
 using Xunit;
 
 namespace Rutitas.IntegrationTests;
@@ -92,13 +95,13 @@ public sealed class PublishedRoutesRuntimeHttpTests
             var now = DateTimeOffset.UtcNow;
             var upcoming = new DateTimeOffset(now.UtcDateTime.Date.AddDays(1).AddHours(14), TimeSpan.Zero);
             var past = upcoming.AddDays(-2);
-            await SeedAsync(db, owner, rider, upcoming, past, ct);
+            var publicationId = await SeedAsync(db, owner, rider, upcoming, past, ct);
 
             Assert.Single((await passenger.GetFromJsonAsync<JsonElement>("/api/v1/published-routes", ct)).GetProperty("items").EnumerateArray());
-            var publication = await passenger.GetFromJsonAsync<JsonElement>("/api/v1/published-routes/pub", ct);
+            var publication = await passenger.GetFromJsonAsync<JsonElement>($"/api/v1/published-routes/{publicationId}", ct);
             Assert.Equal("VISIBLE", publication.GetProperty("projection").GetString());
             Assert.Single((await passenger.GetFromJsonAsync<JsonElement>(
-                $"/api/v1/published-routes/pub/trips?from={upcoming:yyyy-MM-dd}&to={upcoming:yyyy-MM-dd}", ct))
+                $"/api/v1/published-routes/{publicationId}/trips?from={upcoming:yyyy-MM-dd}&to={upcoming:yyyy-MM-dd}", ct))
                 .GetProperty("items").EnumerateArray());
             var trip = await passenger.GetFromJsonAsync<JsonElement>("/api/v1/trips/trip", ct);
             Assert.False(trip.GetProperty("bookingEnabled").GetBoolean());
@@ -139,26 +142,33 @@ public sealed class PublishedRoutesRuntimeHttpTests
         return response.RootElement.GetProperty("user").GetProperty("id").GetString()!;
     }
 
-    private static async Task SeedAsync(IMongoDatabase db, string owner, string passenger,
+    private static async Task<string> SeedAsync(IMongoDatabase db, string owner, string passenger,
         DateTimeOffset departure, DateTimeOffset pastDeparture, CancellationToken ct)
     {
-        var origin = new { name = "Origen QA", lat = 19.0, lng = -99.0 };
-        var destination = new { name = "Destino QA", lat = 20.0, lng = -99.0 };
-        var pickup = new { pickupPointId = "pickup", location = origin, order = 0 };
-        var price = new { amountMinor = 1200, currency = "MXN" };
+        var origin = new PublicationLocation("Origen QA", 19, -99);
+        var destination = new PublicationLocation("Destino QA", 20, -99);
+        var price = new PublicationMoney(1200, "MXN");
         var vehicle = new { vehiclePublicId = "vehicle", make = "QA", model = "QA", color = "Azul", enabledPassengerSeats = 3 };
         var created = departure.AddDays(-1).UtcDateTime;
         var pastCreated = pastDeparture.AddDays(-1).UtcDateTime;
-        var publication = new
+        var publication = PublicationService.PrepareCreation(owner, new CreatePublication(
+            null, origin, destination, false, [], "08:00", "America/Mexico_City",
+            3, price, 60, 5, [new PublicationPickupInput(origin, 0)]));
+        var store = new MongoPublicationQueries(db);
+        using (var session = await db.Client.StartSessionAsync(cancellationToken: ct))
         {
-            publishedRouteId = "pub", ownerId = owner, catalogRouteId = (string?)null, origin, destination,
-            recurring = false, days = Array.Empty<string>(), departureLocalTime = "08:00", timeZoneId = "America/Mexico_City",
-            defaultCapacity = 3, defaultPricePerSeat = price, defaultOperationalDurationMinutes = 60,
-            defaultWaitMinutes = 5, pickupPoints = new[] { pickup }, status = "PUBLISHED", version = 1
-        };
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => store.InsertPublicationInTransactionAsync(session, publication, ct));
+            await session.WithTransactionAsync(async (transaction, token) =>
+            {
+                await store.InsertPublicationInTransactionAsync(transaction, publication, token);
+                return true;
+            }, new TransactionOptions(writeConcern: WriteConcern.WMajority), ct);
+        }
+        var pickup = publication.PickupPoints[0];
         var trip = new
         {
-            id = "trip", publication = "pub", owner, vehicleId = "vehicle", serviceDate = $"{departure:yyyy-MM-dd}",
+            id = "trip", publication = publication.PublishedRouteId, owner, vehicleId = "vehicle", serviceDate = $"{departure:yyyy-MM-dd}",
             departureLocalTime = "08:00", departure, capacity = 3, duration = 60, wait = 5, price, origin, destination,
             pickups = new[] { pickup }, vehicle, driverPublicId = "driver", driverName = "Conductor QA",
             version = 1, conditionsVersion = 1, occupied = 1, status = "SCHEDULED"
@@ -178,10 +188,6 @@ public sealed class PublishedRoutesRuntimeHttpTests
         };
         var pastBooking = booking with { id = "booking-past", trip = pastTrip.id, createdAtUtc = pastCreated,
             acceptedConditions = booking.acceptedConditions with { departureAtUtc = pastDeparture.UtcDateTime, acceptedAtUtc = pastCreated } };
-        await db.GetCollection<BsonDocument>("recurringPublications").InsertOneAsync(new BsonDocument
-        {
-            { "_id", "pub" }, { "ownerId", owner }, { "status", "PUBLISHED" }, { "payload", JsonSerializer.Serialize(publication) }
-        }, cancellationToken: ct);
         await db.GetCollection<BsonDocument>("recurringTrips").InsertManyAsync(new[] { trip, pastTrip }.Select(item =>
             new BsonDocument
             {
@@ -195,5 +201,6 @@ public sealed class PublishedRoutesRuntimeHttpTests
                 { "_id", item.id }, { "trip", item.trip }, { "passenger", item.passenger }, { "status", item.status },
                 { "createdAtUtc", item.createdAtUtc }, { "payload", JsonSerializer.Serialize(item) }
             }), cancellationToken: ct);
+        return publication.PublishedRouteId;
     }
 }

@@ -39,6 +39,22 @@ public sealed class MongoPublicationQueries(IMongoDatabase database)
         return row is null ? null : Project(row, actor, row["ownerId"].AsString == actor);
     }
 
+    // The caller owns authorization and must persist C08 terminal evidence in this same transaction.
+    public Task InsertPublicationInTransactionAsync(IClientSessionHandle session, PublishedRoute publication, CancellationToken ct)
+    {
+        if (!session.IsInTransaction || !ReferenceEquals(session.Client, database.Client))
+            throw new InvalidOperationException("A transaction on the publication database is required.");
+
+        return publications.InsertOneAsync(session, new BsonDocument
+        {
+            { "_id", publication.PublishedRouteId },
+            { "ownerId", publication.OwnerId },
+            { "status", publication.Status },
+            { "version", publication.Version },
+            { "payload", JsonSerializer.Serialize(publication, Json) }
+        }, cancellationToken: ct);
+    }
+
     private static PublicationView Project(BsonDocument row, string actor, bool owner)
     {
         var publication = JsonSerializer.Deserialize<PublishedRoute>(row["payload"].AsString, Json);
