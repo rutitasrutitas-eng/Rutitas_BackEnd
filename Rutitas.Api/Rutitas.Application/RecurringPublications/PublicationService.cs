@@ -162,6 +162,9 @@ public sealed class PublicationService(IPublishedRouteRepository repository, IPu
             throw Invalid();
     }
 
+    public static PublicationView ToReadOnlyView(PublishedRoute publication, bool owner) =>
+        ToView(publication, owner, false);
+
     private static PublicationView ToView(PublishedRoute x, bool owner, bool editable) => new(x.PublishedRouteId,
         x.CatalogRouteId, x.Origin, x.Destination, x.Recurring, x.Days, x.DepartureLocalTime, x.TimeZoneId,
         x.DefaultCapacity, x.Status, x.Version, x.DefaultPricePerSeat, x.DefaultOperationalDurationMinutes,

@@ -36,6 +36,8 @@ BsonClassMap.TryRegisterClassMap<Rutitas.Domain.Entities.Route>(cm =>
 
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddControllers();
+builder.Services.AddSingleton<MongoPublicationQueries>();
+builder.Services.AddSingleton<Rutitas.Api.Services.RecurringTripQueries>();
 builder.Services.AddOpenApi();
 
 // ========================================

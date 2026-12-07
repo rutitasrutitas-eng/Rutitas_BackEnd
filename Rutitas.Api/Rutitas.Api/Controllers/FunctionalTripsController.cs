@@ -51,7 +51,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
         { 200 => null, 403 => Error(403, "FORBIDDEN"), 404 => Error(404, "NOT_FOUND"), _ => Error(503, "TEMPORARILY_UNAVAILABLE") };
     private sealed record TripInput(string ServiceDate, string DepartureLocalTime, int Capacity, int OperationalDurationMinutes,
         int WaitMinutes, PublicationMoney PricePerSeat, string VehicleId, string[] PickupPointIds, string Mode, string? ReplacesTripInstanceId);
-    private sealed record TripRow(string Id, string Publication, string Owner, string VehicleId, string ServiceDate,
+    internal sealed record TripRow(string Id, string Publication, string Owner, string VehicleId, string ServiceDate,
         string DepartureLocalTime, DateTimeOffset Departure, int Capacity, int Duration, int Wait,
         PublicationMoney Price, PublicationLocation Origin, PublicationLocation Destination,
         PublicationPickupPoint[] Pickups, IsolatedTripVehicle Vehicle, string DriverPublicId, string DriverName,
@@ -85,7 +85,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
     private IMongoCollection<BsonDocument> Trips => database.GetCollection<BsonDocument>("functionalTrips").WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary).WithWriteConcern(WriteConcern.WMajority);
     private IMongoCollection<BsonDocument> Guards => database.GetCollection<BsonDocument>("functionalTripGuards").WithWriteConcern(WriteConcern.WMajority);
     private IMongoCollection<BsonDocument> Results => database.GetCollection<BsonDocument>("functionalTripResults").WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary).WithWriteConcern(WriteConcern.WMajority);
-    private static TripRow Decode(BsonDocument row)
+    internal static TripRow Decode(BsonDocument row)
     {
         var t=JsonSerializer.Deserialize<TripRow>(row["payload"].AsString, JsonOptions) ?? throw new InvalidOperationException("Invalid trip.");
         if(t.Id!=row["_id"].AsString || t.Owner!=row["owner"].AsString || t.VehicleId!=row["vehicleId"].AsString || t.Publication!=row["publication"].AsString || t.Departure.ToUnixTimeSeconds()!=row["departure"].ToInt64() || t.Status is not ("SCHEDULED" or "PREPARED" or "DISCARDED" or "CANCELLED" or "COMPLETED") || (t.Status=="PREPARED" && (t.Replaces is null || t.PreparedAt is null || t.Occupied!=0)) || !TripScheduleRules.ValidLimits(t.Capacity,t.Occupied,t.Vehicle.EnabledPassengerSeats,t.Price.AmountMinor,t.Duration,t.Wait)) throw new InvalidOperationException("Inconsistent synthetic trip.");
@@ -95,6 +95,11 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
     private object View(TripRow t, string actor)
     {
         var reason = TripScheduleRules.Evaluate(Enum.Parse<CandidateTripState>(t.Status,true), new(t.Capacity,t.Occupied),t.Departure,clock.GetUtcNow(),policy.IsActive(t.Owner) && tripAuthority.Vehicle(t.Owner,t.VehicleId) is not null,true);
+        return ProjectTrip(t, actor, reason);
+    }
+
+    internal static object ProjectTrip(TripRow t, string actor, CandidateBookingReason reason)
+    {
         var reasonCode = reason switch { CandidateBookingReason.None => "NONE", CandidateBookingReason.NoSeats => "NO_SEATS", CandidateBookingReason.BookingClosed => "BOOKING_CLOSED", CandidateBookingReason.OutsideHorizon => "OUTSIDE_HORIZON", CandidateBookingReason.HistoricalCapacityUnresolved => "HISTORICAL_CAPACITY_UNRESOLVED", CandidateBookingReason.NotEligible => "NOT_ELIGIBLE", _ => reason.ToString().ToUpperInvariant() };
         var result = new { tripInstanceId=t.Id,publishedRouteId=t.Publication,serviceDate=t.ServiceDate,departureAtUtc=t.Departure.UtcDateTime,timeZoneId=TripScheduleRules.PilotZone,capacity=t.Capacity,availableSeats=t.Capacity-t.Occupied,status=t.Status,bookingEnabled=reason==CandidateBookingReason.None,version=t.Version,departureLocalTime=t.DepartureLocalTime,operationalDurationMinutes=t.Duration,waitMinutes=t.Wait,pricePerSeat=t.Price,occupiedSeats=t.Occupied,conditionsVersion=t.ConditionsVersion,origin=t.Origin,destination=t.Destination,pickupPoints=t.Pickups,driver=new { driverPublicId=t.DriverPublicId,displayName=t.DriverName },vehicle=t.Vehicle,bookingDisabledReason=reasonCode,projection=t.Owner==actor?"OWNER":"VISIBLE" };
         if(t.Owner!=actor || t.Replaces is null) return result;
@@ -302,28 +307,34 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
     public Task<IActionResult> Create(string publishedRouteId,CancellationToken ct)=>Mutate("CREATE_TRIP",publishedRouteId,ct);
 
 
-    private sealed record AcceptedSnapshot(long ConditionsVersion, DateTime DepartureAtUtc, PublicationLocation Origin,
+    internal sealed record AcceptedSnapshot(long ConditionsVersion, DateTime DepartureAtUtc, PublicationLocation Origin,
         PublicationLocation Destination, PublicationPickupPoint PickupPoint, PublicationMoney PricePerSeat,
         PublicationMoney Total, int Seats, DriverProjection Driver, IsolatedTripVehicle Vehicle, DateTime AcceptedAtUtc);
-    private sealed record DriverProjection(string DriverPublicId,string DisplayName);
-    private sealed record BookingRow(string Id,string Trip,string Passenger,int Seats,string Status,DateTime CreatedAtUtc,
+    internal sealed record DriverProjection(string DriverPublicId,string DisplayName);
+    internal sealed record BookingRow(string Id,string Trip,string Passenger,int Seats,string Status,DateTime CreatedAtUtc,
         DateTime? CancelledAtUtc,AcceptedSnapshot AcceptedConditions);
     private IMongoCollection<BsonDocument> Bookings => database.GetCollection<BsonDocument>("functionalBookings").WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary).WithWriteConcern(WriteConcern.WMajority);
     private IMongoCollection<BsonDocument> BookingEvents => database.GetCollection<BsonDocument>("functionalBookingEvents").WithWriteConcern(WriteConcern.WMajority);
     private static BsonDocument EncodeBooking(BookingRow b)=>new(){{"_id",b.Id},{"trip",b.Trip},{"passenger",b.Passenger},{"status",b.Status},{"payload",JsonSerializer.Serialize(b,JsonOptions)}};
-    private static BookingRow DecodeBooking(BsonDocument row)
+    internal static BookingRow DecodeBooking(BsonDocument row)
     {
         var b=JsonSerializer.Deserialize<BookingRow>(row["payload"].AsString,JsonOptions)??throw new InvalidOperationException("Invalid booking.");
         if(b.Id!=row["_id"].AsString||b.Trip!=row["trip"].AsString||b.Passenger!=row["passenger"].AsString||b.Status!=row["status"].AsString||b.Status is not ("CONFIRMED" or "CANCELLED")||b.Seats is <1 or >4||b.AcceptedConditions.Seats!=b.Seats||(b.Status=="CONFIRMED")!=(b.CancelledAtUtc is null)) throw new InvalidOperationException("Inconsistent booking.");
         return b;
     }
-    private static object PassengerView(BookingRow b)=>new{bookingId=b.Id,tripInstanceId=b.Trip,seats=b.Seats,status=b.Status,createdAtUtc=b.CreatedAtUtc,cancelledAtUtc=b.CancelledAtUtc,acceptedConditions=b.AcceptedConditions};
+    internal static object PassengerView(BookingRow b)=>new{bookingId=b.Id,tripInstanceId=b.Trip,seats=b.Seats,status=b.Status,createdAtUtc=b.CreatedAtUtc,cancelledAtUtc=b.CancelledAtUtc,acceptedConditions=b.AcceptedConditions};
     private object DriverView(BookingRow b)
+    {
+        if (b.Status == "CONFIRMED" && !policy.IsActive(b.Passenger))
+            throw new PublicationRuleException("TEMPORARILY_UNAVAILABLE", 503);
+        return ProjectDriverBooking(b);
+    }
+
+    internal static object ProjectDriverBooking(BookingRow b)
     {
         var fields=new Dictionary<string,object?>{{"bookingId",b.Id},{"tripInstanceId",b.Trip},{"seats",b.Seats},{"status",b.Status},{"createdAtUtc",b.CreatedAtUtc},{"cancelledAtUtc",b.CancelledAtUtc}};
         if(b.Status=="CONFIRMED")
         {
-            if(!policy.IsActive(b.Passenger)) throw new PublicationRuleException("TEMPORARILY_UNAVAILABLE",503);
             fields["passengerId"]=b.Passenger;fields["pickupPointId"]=b.AcceptedConditions.PickupPoint.PickupPointId;
         }
         return fields;
