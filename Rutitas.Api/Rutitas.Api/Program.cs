@@ -118,6 +118,12 @@ builder.Services.AddScoped<
     IRouteRepository,
     MongoRouteRepository>();
 
+// Autorizacion de escrituras recurrentes. Verifica cuenta activa y titularidad;
+// elegibilidad de conductor/vehiculo sigue pendiente de decision de producto.
+builder.Services.AddScoped<
+    IPublicationAuthority,
+    MongoPublicationAuthority>();
+
 builder.Services.AddScoped<
     IPasswordHasher<User>,
     PasswordHasher<User>>();

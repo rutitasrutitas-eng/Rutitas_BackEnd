@@ -46,6 +46,15 @@ public sealed class PublishedRoutesRuntimeHttpTests
             using var anonymous = await client.GetAsync(route);
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         }
+        // The write route exists but is authenticated and disabled by default.
+        using (var anonymousCreate = await client.PostAsJsonAsync(path, new { }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousCreate.StatusCode);
+        }
+        using (var anonymousUpdate = await client.PatchAsJsonAsync(path + "/publication", new { }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousUpdate.StatusCode);
+        }
 
         await SignInAsync(client);
 
@@ -55,7 +64,16 @@ public sealed class PublishedRoutesRuntimeHttpTests
             Assert.Equal(authenticatedReadStatus, invalid.StatusCode);
         }
 
-        foreach (var writePath in new[] { path, path + "/publication/trips", "/api/v1/trips/trip/bookings" })
+        // Registered but disabled: authenticated create resolves to 404, never a mutation.
+        using (var disabledCreate = await client.PostAsJsonAsync(path, new { }))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, disabledCreate.StatusCode);
+        }
+        using (var disabledUpdate = await client.PatchAsJsonAsync(path + "/publication", new { }))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, disabledUpdate.StatusCode);
+        }
+        foreach (var writePath in new[] { path + "/publication/trips", "/api/v1/trips/trip/bookings" })
         {
             using var write = await client.PostAsJsonAsync(writePath, new { });
             Assert.Equal(HttpStatusCode.MethodNotAllowed, write.StatusCode);

@@ -16,8 +16,8 @@ public sealed class BackendHttpInventoryTests
         "POST api/v1/auth/deletion/recovery", "POST api/v1/users/me/deletion/cancel",
         "GET api/v1/maps/search", "GET api/v1/maps/geocode", "GET api/v1/maps/reverse-geocode",
         "POST api/v1/maps/directions", "POST api/v1/moderation/text", "POST api/v1/moderation/image",
-        "GET api/v1/published-routes", "GET api/v1/published-routes/{publishedRouteId}",
-        "GET api/v1/published-routes/{publishedRouteId}/trips", "GET api/v1/trips/{tripInstanceId}",
+        "GET api/v1/published-routes", "POST api/v1/published-routes", "GET api/v1/published-routes/{publishedRouteId}",
+        "PATCH api/v1/published-routes/{publishedRouteId}", "GET api/v1/published-routes/{publishedRouteId}/trips", "GET api/v1/trips/{tripInstanceId}",
         "GET api/v1/trips/{tripInstanceId}/bookings", "GET api/v1/bookings/me"
     ];
 

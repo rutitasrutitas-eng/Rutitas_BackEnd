@@ -100,11 +100,23 @@ public sealed class PublicationService(IPublishedRouteRepository repository, IPu
     {
         await RequireActorAsync(actorId, cancellationToken);
         RequireId(id);
-        if (input is null || input.ExpectedVersion is < 1 or > MaxVersion ||
+        var current = await repository.FindAsync(id, cancellationToken) ?? throw Missing();
+        var (changed, _) = PrepareUpdate(actorId, current, input);
+        if (!await authority.CanWriteAsync(actorId, changed, cancellationToken)) throw Forbidden();
+        if (!await repository.TryReplaceAsync(changed, actorId, input.ExpectedVersion, cancellationToken)) throw Conflict();
+        return ToView(changed, true, true);
+    }
+
+    // Validate an owner edit against the revision it observed. The caller must still
+    // recheck write authority and swap the exact expected revision atomically.
+    public static (PublishedRoute Changed, bool Same) PrepareUpdate(string actorId, PublishedRoute current,
+        UpdatePublication input)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        if (string.IsNullOrWhiteSpace(actorId) || input is null || input.ExpectedVersion is < 1 or > MaxVersion ||
             (input.Recurring is null && input.Days is null && input.DepartureLocalTime is null &&
              input.DefaultCapacity is null && input.DefaultPricePerSeat is null &&
              input.DefaultOperationalDurationMinutes is null && input.DefaultWaitMinutes is null)) throw Invalid();
-        var current = await repository.FindAsync(id, cancellationToken) ?? throw Missing();
         if (current.OwnerId != actorId) throw Missing();
         if (current.Status != "PUBLISHED") throw new PublicationRuleException("PUBLICATION_NOT_EDITABLE", 409);
         if (current.Version != input.ExpectedVersion) throw Conflict();
@@ -119,7 +131,6 @@ public sealed class PublicationService(IPublishedRouteRepository repository, IPu
             DefaultWaitMinutes = input.DefaultWaitMinutes ?? current.DefaultWaitMinutes
         };
         Validate(changed);
-        if (!await authority.CanWriteAsync(actorId, changed, cancellationToken)) throw Forbidden();
         // Candidate no-op rule: no version change, but still compare-and-swap against the observed revision.
         bool same = current.Recurring == changed.Recurring && current.Days.SequenceEqual(changed.Days) &&
             current.DepartureLocalTime == changed.DepartureLocalTime && current.DefaultCapacity == changed.DefaultCapacity &&
@@ -127,9 +138,7 @@ public sealed class PublicationService(IPublishedRouteRepository repository, IPu
             current.DefaultOperationalDurationMinutes == changed.DefaultOperationalDurationMinutes &&
             current.DefaultWaitMinutes == changed.DefaultWaitMinutes;
         if (!same && current.Version == MaxVersion) throw new PublicationRuleException("PUBLICATION_NOT_EDITABLE", 409);
-        changed = same ? current : changed with { Version = current.Version + 1 };
-        if (!await repository.TryReplaceAsync(changed, actorId, input.ExpectedVersion, cancellationToken)) throw Conflict();
-        return ToView(changed, true, true);
+        return (same ? current : changed with { Version = current.Version + 1 }, same);
     }
 
     private async Task RequireActorAsync(string actorId, CancellationToken cancellationToken)
@@ -173,6 +182,10 @@ public sealed class PublicationService(IPublishedRouteRepository repository, IPu
 
     public static PublicationView ToReadOnlyView(PublishedRoute publication, bool owner) =>
         ToView(publication, owner, false);
+
+    // Owner projection that advertises the fields a connected writer may edit.
+    public static PublicationView ToOwnerView(PublishedRoute publication, bool editable) =>
+        ToView(publication, true, editable);
 
     private static PublicationView ToView(PublishedRoute x, bool owner, bool editable) => new(x.PublishedRouteId,
         x.CatalogRouteId, x.Origin, x.Destination, x.Recurring, x.Days, x.DepartureLocalTime, x.TimeZoneId,
