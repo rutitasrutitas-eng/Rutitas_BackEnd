@@ -603,6 +603,17 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseRouting();
 Rutitas.Api.Maps.MapsRegistration.Use(app);
+// Authorization can return 401 before the profile action executes.
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsGet(context.Request.Method) &&
+        string.Equals(context.Request.Path.Value?.TrimEnd('/'), "/api/v1/users/me", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
+
+    await next(context);
+});
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
