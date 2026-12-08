@@ -182,3 +182,14 @@ Presupuesto adicional autorizado: 0 MXN.
 - El contrato v0.3 sigue candidato y con Gate SDD-1 **NO APROBADO**; no se declara implementación ratificada, publicada en Azure ni habilitada por defecto.
 - Se preservaron sin commit los cambios locales del usuario (`opencode.json`, `UsersController.cs`, `ApiFlowTests.cs`). No hubo push, merge, despliegue, llamadas a proveedores reales ni cambios de infraestructura.
 - Siguiente paso: obtener decisión humana sobre las 6 operaciones bloqueadas y autorización del contrato antes de cualquier exposición pública; luego, evidencia de CI por SHA y de Azure/TLS/réplicas/observabilidad/CD a cargo de Ulises.
+
+## Candidato de siete lecturas y reporte de Azure (2026-12-08, ampliacion)
+
+- Uli confirmo que `8b466256e7cee7400f6c83becab6566df1490cfd` esta desplegado en Azure Container Apps; la revision estaba saludable al acreditarse, antes del ultimo cambio de escalado. Configuracion actual: minimo 0, maximo 1 replica. Es un reporte humano; no se verifico desde este repositorio ni se modifico infraestructura.
+- Candidato de siete lecturas propuesto: `dff12a4f7e30b7f000a74a01316f97d6a9c95551`, comparado contra `8b46625`. Diff: 12 archivos, 1166 inserciones, 33 eliminaciones. El correctivo atomico no-store es `dff12a4` (2 archivos, 50 inserciones: middleware en `Program.cs` y pruebas en `ApiFlowTests`).
+- Composicion: el candidato incluye las escrituras de publicacion de `fdab5f0`, que viajan apagadas por defecto (`Recurring:EnableWrites=false`). Si se requiere un candidato sin codigo de escrituras, aplicar solo `dff12a4` sobre `8b46625`.
+- Evidencia focalizada: compilacion Release 0 advertencias/0 errores; `ApiFlowTests` 8/8 (no-store y sesion); `PublishedRoutesRuntimeHttpTests` 3/3 (siete lecturas y banderas); `WritesStayDisabledUnlessTheRuntimeOptsIn` 1/1. Total 12/12, 0 fallidas/omitidas. TRX en `test-results/siete-lecturas-dff12a4/` con SHA-256 registrados en `docs/candidato-siete-lecturas-dff12a4.md`.
+- Evidencia HTTP: con JWT, POST/PATCH de publicaciones devuelven 404 con escrituras apagadas; POST a rutas de salidas/reservas devuelve 405; cancelacion devuelve 404; sin JWT, 401. Las mutaciones recurrentes permanecen bloqueadas.
+- Los 8/8 acreditan el correctivo focalizado de no-store; no sustituyen la regresion completa. La regresion e integracion completas del candidato siguen pendientes.
+- Documentos actualizados: `docs/candidato-siete-lecturas-dff12a4.md` (nuevo), `docs/informe-preguntas-profesor-backend.md` y `docs/trazabilidad-recurrentes-v03.md`.
+- Sin push, sin merge, sin despliegue del candidato, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.

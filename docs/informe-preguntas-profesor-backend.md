@@ -3,10 +3,11 @@
 **Proyecto:** Rutitas Backend.
 **Fecha:** 08/12/2026.
 **SHA evaluado:** `fdab5f08f7a60946700f502f9945850cbc1880a0` (`feature/recurring-writes-product`).
+**Candidato de siete lecturas:** `dff12a4f7e30b7f000a74a01316f97d6a9c95551`, comparado contra la base `8b466256e7cee7400f6c83becab6566df1490cfd`.
 **Base:** `8b466256e7cee7400f6c83becab6566df1490cfd`, rama independiente de `main`.
 **Alcance:** solo Backend; sin push, merge, despliegue, proveedores reales ni cambios de infraestructura.
 
-> Este documento responde, punto por punto, las preguntas de Backend planteadas en la sesión. La matriz completa está en [`docs/trazabilidad-recurrentes-v03.md`](trazabilidad-recurrentes-v03.md). No se reproduce aquí texto literal del profesor; se enumera la cobertura para no alterar ni atribuir palabras.
+> Este documento responde, punto por punto, las preguntas de Backend planteadas en la sesión. La matriz completa está en [`docs/trazabilidad-recurrentes-v03.md`](trazabilidad-recurrentes-v03.md) y la evidencia del lote de lecturas en [`docs/candidato-siete-lecturas-dff12a4.md`](candidato-siete-lecturas-dff12a4.md). No se reproduce aquí texto literal del profesor; se enumera la cobertura para no alterar ni atribuir palabras.
 
 ## 1. ¿Cuántas de las 14 operaciones recurrentes quedaron implementadas y acreditadas?
 
@@ -20,7 +21,7 @@
 | Con prueba de comportamiento de producto | 8/14 |
 | Solo laboratorio (`[NonController]`, no registradas) | 6/14 |
 | Habilitadas por defecto | 0/14 |
-| Publicadas en Azure | 0/14 |
+| Publicadas y habilitadas en Azure | 0/14 (la revisión base `8b46625` está desplegada según Uli, con banderas apagadas) |
 | Ratificadas | 0/14 |
 
 Implementadas en esta entrega: `POST /published-routes` y `PATCH /published-routes/{publishedRouteId}` (commit `fdab5f0`). Las 6 lecturas ya estaban en la base (commit `3bd4f13`, incluidas en `8b46625`). Las 6 restantes existen solo como laboratorio experimental.
@@ -34,7 +35,7 @@ La trazabilidad completa está en la sección 2 de la matriz. Resumen:
 - **Runtime normal de producto:** 25 endpoints documentados en `BackendHttpInventoryTests.RuntimeOperations`.
 - **Recurrentes dentro de ese runtime:** 8 (6 `GET` + 2 escrituras).
 - **Solo laboratorio:** 6 operaciones recurrentes, en controladores `[NonController]` que no se registran en runtime normal y solo se inyectan en fábricas de prueba.
-- **Publicados en Azure:** 0; no hay evidencia de despliegue en este repositorio.
+- **Desplegados en Azure:** `8b46625` según reporte de Uli (Azure Container Apps, revisión saludable previa al último cambio de escalado, mínimo 0 / máximo 1 réplica). Recurrentes habilitados: 0; `dff12a4f` no está desplegado. No verificado desde este repositorio.
 
 Cada fila de la matriz indica método, ruta, origen (base/nueva/lab), runtime, guardia, controlador, fecha/commit del contrato, pruebas y resultado. La distinción **base vs nueva vs laboratorio** evita presentar como trabajo de esta entrega lo que ya existía.
 
@@ -55,7 +56,25 @@ TRX conservados con SHA-256 en `test-results/<Suite>/`; hashes en la sección 3.
 
 **Condición local:** la integración requirió serializar colecciones (`xunit.runner.json` solo en `bin/`, sin commit) porque el host paralelo agotó los 16 GB (`Out of memory`). CI no usa esa mitigación. Los replica sets locales se levantaron igual que en `.github/workflows/ci.yml` (`rs0` en 27018 y `rs000000000001` en 27032).
 
-**Advertencia de honestidad:** el árbol de trabajo tiene cambios locales del usuario no confirmados (`UsersController.cs`, `ApiFlowTests.cs`, `opencode.json`). No se modificaron ni se commitearon. El TRX de 433 casos no incluye la prueba local `ProfileResponseDisallowsCaching` (verificada ausente), por lo que los conteos corresponden al código de `fdab5f0`.
+**Advertencia de honestidad:** los conteos de 827/827 corresponden a `fdab5f0`; el candidato `dff12a4f` añade el correctivo no-store y los casos de `ApiFlowTests`, por lo que la regresión completa del candidato sigue pendiente y no se reutilizan esos TRX como evidencia de `dff12a4f`. El único cambio local no confirmado es `opencode.json`; no se modificó ni se commiteó.
+
+## 3.1 Lote de siete lecturas: SHA, diff y evidencia (ampliación 08/12/2026)
+
+| Elemento | Resultado |
+|---|---|
+| Base desplegada | `8b466256e7cee7400f6c83becab6566df1490cfd` |
+| Candidato propuesto | `dff12a4f7e30b7f000a74a01316f97d6a9c95551` |
+| Correctivo atómico no-store | `dff12a4`: 2 archivos, 50 inserciones |
+| Diff `8b46625..dff12a4` | 12 archivos, 1166 inserciones, 33 eliminaciones |
+| `ApiFlowTests` (no-store y sesión) | 8/8, 0 fallidas, 0 omitidas |
+| `PublishedRoutesRuntimeHttpTests` (siete lecturas y banderas) | 3/3, 0 fallidas, 0 omitidas |
+| `WritesStayDisabledUnlessTheRuntimeOptsIn` | 1/1 |
+| Total focalizado | 12/12 |
+| Regresión completa del candidato | **Pendiente** |
+
+**Composición:** el candidato incluye el correctivo no-store (`Program.cs` + `ApiFlowTests`) y las escrituras de publicación ya incorporadas en `fdab5f0`, que permanecen apagadas por defecto. Si se requiere un candidato sin código de escrituras, debe aplicarse solo `dff12a4` sobre `8b46625`.
+
+**Evidencia HTTP de bloqueo:** con JWT, `POST` y `PATCH` de publicaciones devuelven `404` mientras `Recurring:EnableWrites=false`; `POST` a rutas de salidas/reservas devuelve `405` porque las escrituras de laboratorio no están registradas; la cancelación devuelve `404`. Sin JWT, todas devuelven `401`. Detalle y hashes de TRX en [`docs/candidato-siete-lecturas-dff12a4.md`](candidato-siete-lecturas-dff12a4.md).
 
 ## 4. ¿Qué bloquea las 6 operaciones restantes y qué evidencia se requiere?
 
@@ -72,22 +91,32 @@ Mientras no existan esas decisiones, el código de producto permanece con bander
 
 ## 5. Azure, TLS, réplicas, balanceo, observabilidad y CD: ¿qué prueba el código y qué debe evidenciar Ulises?
 
+### 5.1 Infraestructura confirmada por Uli (reporte humano del 08/12/2026)
+
+- `8b46625` está desplegado en **Azure Container Apps**.
+- La revisión estaba **saludable** al acreditarse, **antes del último cambio de escalado**.
+- Configuración actual: **mínimo 0 réplicas, máximo 1 réplica**.
+
+Alcance de esa confirmación: es un reporte de infraestructura aportado por el responsable, no una verificación independiente desde este repositorio. La revisión desplegada es `8b46625`, **no** el candidato `dff12a4f`; por tanto, el correctivo no-store y las escrituras de publicación del candidato **no están desplegados**. No hay evidencia de que `Recurring:EnableReads` o `Recurring:EnableWrites` estén encendidas en Azure; el valor por defecto del repositorio es `false`.
+
 **Este repositorio prueba (local):**
 - Registro exacto de rutas de producto y ausencia de las de laboratorio.
 - Autenticación JWT, permisos, visibilidad por propietario y códigos de error.
 - Validación, idempotencia, replay, conflicto de versión y transacciones en replica set local.
 - Persistencia y lecturas en MongoDB local.
+- Correctivo no-store del perfil: `ApiFlowTests` 8/8; siete lecturas y bloqueo de mutaciones: `PublishedRoutesRuntimeHttpTests` 3/3 y `WritesStayDisabled` 1/1.
 
-**Ulises debe evidenciar (no lo prueba este repositorio):**
-- Aprovisionamiento real de Azure y topología de réplica administrada.
+**Uli debe evidenciar (no lo prueba este repositorio):**
+- Verificación posterior al último cambio de escalado (la revisión saludable acreditada es previa a ese cambio).
+- Topología de réplica administrada y persistencia real.
 - TLS/HSTS, certificados y terminación en el borde.
 - Balanceo de carga y health checks reales.
 - Logs, métricas, trazas y alertas configuradas y verificadas.
 - Pipeline CD, secretos, permisos de despliegue y rollback.
 - Respaldos/restauración y control de costo.
-- Llamadas a proveedores reales (no se hicieron) y publicación efectiva de endpoints (hoy: 0).
+- Llamadas a proveedores reales (no se hicieron) y publicación efectiva de los endpoints recurrentes.
 
-No se declara ninguna capacidad de Azure como implementada.
+No se declara TLS, observabilidad, balanceo, respaldo, rollback ni publicación efectiva de los endpoints recurrentes como verificados.
 
 ## 6. Agentes y skills: ¿configurados o realmente usados?
 
@@ -101,6 +130,7 @@ No. No hay repositorio móvil en este espacio de trabajo. Cualquier resultado de
 ## 8. Estado y límites
 
 - El contrato v0.3 es candidato; **Gate SDD-1 NO APROBADO**. La implementación es retrospectiva respecto de un contrato no ratificado.
-- No hubo push, merge, despliegue, llamadas a proveedores reales ni cambios de infraestructura.
-- No se modificaron ni commitearon los cambios locales del usuario.
+- No hubo push, merge ni llamadas a proveedores reales desde este repositorio; no se realizaron cambios de infraestructura. El despliegue de `8b46625` en Azure es un reporte de Uli, no una acción de este repositorio.
+- No se modificó ni commiteó `opencode.json`; los demás cambios locales quedaron en commits de la rama.
+- La regresión e integración completas del candidato `dff12a4f` siguen pendientes; los 12/12 focalizados no las sustituyen.
 - La evidencia es local y reproducible con los comandos y la condición de serialización documentados.

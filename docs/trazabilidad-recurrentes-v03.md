@@ -3,11 +3,12 @@
 **Proyecto:** Rutitas Backend (este repositorio).
 **Fecha del informe:** 08/12/2026.
 **SHA evaluado:** `fdab5f08f7a60946700f502f9945850cbc1880a0`.
+**Candidato de siete lecturas:** `dff12a4f7e30b7f000a74a01316f97d6a9c95551`, comparado contra la base desplegada `8b466256e7cee7400f6c83becab6566df1490cfd`; evidencia en [`docs/candidato-siete-lecturas-dff12a4.md`](candidato-siete-lecturas-dff12a4.md).
 **Rama:** `feature/recurring-writes-product`, creada desde `feature/backend-audit-endpoints` (`8b466256e7cee7400f6c83becab6566df1490cfd`) e independiente de `main`.
 **Contrato de referencia:** `specs/017-backend-recurring-bookings-contract/openapi-recurring-v03-candidate.yaml`, 14 operaciones, fecha 01/12/2026, commit documental `41ce2b8`, estado **candidato NO IMPLEMENTADO / Gate SDD-1 NO APROBADO**.
 **Estado de esta entrega:** implementación y pruebas locales; sin push, sin merge, sin despliegue, sin proveedores reales. No ratifica el contrato ni sustituye la aceptación humana.
 
-> El contrato v0.3 es un candidato. Este informe demuestra qué código existe y qué se probó localmente; **no** declara funcionalidad aprobada, publicada en Azure ni habilitada por defecto.
+> El contrato v0.3 es un candidato. Este informe demuestra qué código existe y qué se probó localmente; **no** declara funcionalidad aprobada ni habilitada por defecto. El despliegue de la revisión base `8b46625` en Azure se registra como reporte humano de Uli, no como verificación de este repositorio ni como habilitación de los endpoints recurrentes.
 
 ## 1. Conteos separados (no mezclar)
 
@@ -19,10 +20,10 @@
 | Operaciones recurrentes con prueba de comportamiento en ruta de producto | **8** | `PublicationCreationProductHttpTests` + `PublishedRoutesRuntimeHttpTests` |
 | Operaciones recurrentes habilitadas **por defecto** | **0** | `Recurring:EnableReads=false` y `Recurring:EnableWrites=false` |
 | Operaciones recurrentes solo de laboratorio (no registradas en runtime normal) | **6** | Controladores `[NonController]`, inyectados solo por fábricas de prueba |
-| Operaciones recurrentes publicadas en Azure | **0** | Sin despliegue ni evidencia remota |
+| Operaciones recurrentes publicadas y habilitadas en Azure | **0** | `8b46625` desplegado según reporte de Uli; banderas por defecto `false`; candidato `dff12a4f` no desplegado |
 | Operaciones recurrentes ratificadas | **0** | Gate SDD-1 NO APROBADO |
 | Endpoints totales del runtime normal documentado | 25 | Ver `BackendHttpInventoryTests.RuntimeOperations` |
-| Endpoints totales publicados en Azure | 0 | Sin evidencia de despliegue en este repositorio |
+| Endpoints totales registrados en la revisión desplegada | 25 (reporte) | Habilitación efectiva remota no verificada desde este repositorio |
 
 Lectura correcta: **8/14** recorren la ruta de producto y están probadas cuando se encienden sus banderas; **6/14** existen solo como laboratorio; **14/14** tienen código, pero **0/14** está habilitado por defecto o ratificado. No debe reportarse “14/14 implementadas en producción”.
 
@@ -58,7 +59,7 @@ Leyenda de origen:
 dotnet build Rutitas.Api/Rutitas.Api.slnx -c Release
 ```
 
-Resultado en el árbol de trabajo actual: **0 advertencias, 0 errores** (15,63 s). El árbol de trabajo tiene cambios locales del usuario no confirmados (`UsersController.cs`, `ApiFlowTests.cs`, `opencode.json`); no se modificaron ni se commitearon. El binario con el que se generó el TRX de 433 casos no incluía la prueba local añadida `ProfileResponseDisallowsCaching` (verificada ausente en el TRX), por lo que los conteos corresponden al código de `fdab5f0`.
+Resultado en el árbol de trabajo actual: **0 advertencias, 0 errores** (15,63 s). Los conteos de la sección 3.3 corresponden al código de `fdab5f0`; el candidato `dff12a4f` añade el correctivo no-store y sus pruebas, por lo que su regresión completa sigue pendiente. El único cambio local no confirmado es `opencode.json`; no se modificó ni se commiteó.
 
 ### 3.2 Comandos por suite (idénticos a `.github/workflows/ci.yml`)
 
@@ -107,6 +108,17 @@ Entorno de ejecución: Windows, .NET SDK `10.0.404`, Docker `25.0.2`, MongoDB `7
 | Banderas | `ReadsUseProductAuthenticationAndFlagWithoutEnablingWrites`, `WritesStayDisabledUnlessTheRuntimeOptsIn` | 401 sin JWT, 404 con banderas apagadas, escrituras no habilitadas por lecturas |
 | Inventario | `BackendHttpInventoryTests.NormalRuntimeOnlyRegistersDocumentedOperations` | Las 25 rutas de producto, ni más ni menos, incluidos `POST`/`PATCH` de publicaciones |
 
+### 3.5 Candidato de siete lecturas (`8b46625 → dff12a4f`)
+
+| Corrida focalizada | Total | Aprobadas | Fallidas | Omitidas | SHA-256 del TRX |
+|---|---:|---:|---:|---:|---|
+| `ApiFlowTests` (no-store y sesión) | 8 | 8 | 0 | 0 | `D9818F25B05258EBC3CF98CE783765844F2DC05D5EE6AC60E1D9778DED65941E` |
+| `PublishedRoutesRuntimeHttpTests` (siete lecturas y banderas) | 3 | 3 | 0 | 0 | `7B6640BA4E1ED65A499CFD54504C2A4A7B1CF1C94BE76BF7F2AFC9E2064CE2CF` |
+| `WritesStayDisabledUnlessTheRuntimeOptsIn` | 1 | 1 | 0 | 0 | `9083FEBB0B69639E460D8878A9F75D095CCAA4A040BFF118F6CDEC1DEB83D9FE` |
+| **Total** | **12** | **12** | **0** | **0** | — |
+
+El diff `8b46625..dff12a4` suma 12 archivos, 1166 inserciones y 33 eliminaciones. El correctivo atómico no-store es `dff12a4` (2 archivos, 50 inserciones). Las escrituras de publicación viajan en el candidato pero permanecen apagadas por defecto; la evidencia HTTP muestra `404`/`405` para mutaciones. La regresión e integración completas del candidato siguen pendientes. Detalle en [`docs/candidato-siete-lecturas-dff12a4.md`](candidato-siete-lecturas-dff12a4.md).
+
 ## 4. Bloqueos de las 6 operaciones restantes
 
 Estas operaciones no se exponen en el runtime de producto porque faltan decisiones de negocio/seguridad que no pueden inventarse:
@@ -134,15 +146,20 @@ Las propuestas C08 de recuperación/reconciliación son documentos separados; no
 - Actualización condicional y conflicto de versión.
 - Persistencia y lecturas en MongoDB local.
 
-**Ulises debe evidenciar (no lo prueba este repositorio):**
-- Aprovisionamiento real de Azure y topología de replica set administrado.
+**Uli informó (reporte humano del 08/12/2026, no verificado aquí):**
+- `8b46625` desplegado en Azure Container Apps; revisión saludable acreditada antes del último cambio de escalado.
+- Configuración actual: mínimo 0, máximo 1 réplica.
+
+**Uli debe evidenciar además (no lo prueba este repositorio):**
+- Verificación de salud posterior al último cambio de escalado.
+- Topología de replica set administrado y persistencia real.
 - TLS/HSTS en el borde, certificados y terminación.
 - Balanceo de carga y health checks reales.
 - Observabilidad: logs, métricas, trazas y alertas configuradas y verificadas.
 - Pipeline CD, secretos, permisos de despliegue y rollback.
 - Copias de seguridad/restauración y límites de costo.
 - Llamadas a proveedores reales (no se hicieron) y cumplimiento de TLS.
-- Publicación efectiva de endpoints en Azure (hoy: 0).
+- Habilitación efectiva de los endpoints recurrentes (hoy: 0 habilitados); `dff12a4f` no está desplegado.
 
 ## 6. Agentes y skills
 
