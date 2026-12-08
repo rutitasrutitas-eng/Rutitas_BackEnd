@@ -1,4 +1,4 @@
-
+﻿
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -608,6 +608,32 @@ app.Use(async (context, next) =>
 
     await next(context);
 });
+    // RUTITAS-TESTING-NOSTORE-7
+    app.Use(async (context, next) =>
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+
+        var lecturasProtegidas = new[]
+        {
+            "/api/v1/users/me",
+            "/api/v1/published-routes",
+            "/api/v1/bookings/me"
+        };
+
+        if (context.Request.Method == "GET" &&
+            lecturasProtegidas.Any(x =>
+                string.Equals(path.TrimEnd('/'), x,
+                    StringComparison.OrdinalIgnoreCase)))
+        {
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            });
+        }
+
+        await next(context);
+    });
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
@@ -630,3 +656,4 @@ app.Run();
 // Permite crear el host desde
 // WebApplicationFactory<Program>.
 public partial class Program { }
+
