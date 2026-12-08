@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Rutitas.Application.RecurringIdempotency;
 using Rutitas.Application.RecurringPublications;
 using Rutitas.Domain.Entities;
 using Rutitas.Infrastructure.Repositories;
@@ -155,15 +156,38 @@ public sealed class PublishedRoutesRuntimeHttpTests
             null, origin, destination, false, [], "08:00", "America/Mexico_City",
             3, price, 60, 5, [new PublicationPickupInput(origin, 0)]));
         var store = new MongoPublicationQueries(db);
+        var intent = Guid.NewGuid();
+        var binding = new CommandBinding(owner, "testing", "CREATE_PUBLICATION", null, new string('a', 64));
+        var now = DateTimeOffset.UtcNow;
+        var options = new TransactionOptions(writeConcern: WriteConcern.WMajority);
         using (var session = await db.Client.StartSessionAsync(cancellationToken: ct))
         {
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => store.InsertPublicationInTransactionAsync(session, publication, ct));
-            await session.WithTransactionAsync(async (transaction, token) =>
-            {
-                await store.InsertPublicationInTransactionAsync(transaction, publication, token);
-                return true;
-            }, new TransactionOptions(writeConcern: WriteConcern.WMajority), ct);
+                () => store.RecordCreationInTransactionAsync(session, intent, binding, publication, now, ct));
+
+            var createdReceipt = await session.WithTransactionAsync((transaction, token) =>
+                store.RecordCreationInTransactionAsync(transaction, intent, binding, publication, now, token), options, ct);
+            Assert.Equal(new PublicationCreationReceipt(publication.PublishedRouteId, false), createdReceipt);
+
+            var retry = publication with { PublishedRouteId = Guid.NewGuid().ToString("N") };
+            var replay = await session.WithTransactionAsync((transaction, token) =>
+                store.RecordCreationInTransactionAsync(transaction, intent, binding, retry, now, token), options, ct);
+            Assert.Equal(new PublicationCreationReceipt(publication.PublishedRouteId, true), replay);
+
+            var differentBody = binding with { Fingerprint = new string('b', 64) };
+            var conflict = await Assert.ThrowsAsync<PublicationRuleException>(() =>
+                session.WithTransactionAsync((transaction, token) =>
+                    store.RecordCreationInTransactionAsync(transaction, intent, differentBody, retry, now, token), options, ct));
+            Assert.Equal("IDEMPOTENCY_KEY_REUSED", conflict.Code);
+
+            session.StartTransaction(options);
+            var abortedIntent = Guid.NewGuid();
+            await store.RecordCreationInTransactionAsync(session, abortedIntent, binding, retry, now, ct);
+            await session.AbortTransactionAsync(ct);
+            Assert.Null(await store.FindAsync(owner, retry.PublishedRouteId, ct));
+            var receiptFilter = new BsonDocument("_id", $"{owner}:testing:{abortedIntent:D}");
+            Assert.Equal(0L, await db.GetCollection<BsonDocument>("recurringPublicationCreationReceipts")
+                .CountDocumentsAsync(receiptFilter, cancellationToken: ct));
         }
         var pickup = publication.PickupPoints[0];
         var trip = new
