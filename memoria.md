@@ -168,3 +168,17 @@ se ha efectuado en el momento de este registro.
 Auditoria nativa y CI Linux pendientes.
 Merge, Azure real y produccion: NO-GO.
 Presupuesto adicional autorizado: 0 MXN.
+
+## Implementación de escrituras recurrentes v0.3 (2026-12-08)
+
+- Rama `feature/recurring-writes-product`, creada desde `feature/backend-audit-endpoints` (`8b466256e7cee7400f6c83becab6566df1490cfd`) e independiente de `main`. SHA de esta entrega: `fdab5f08f7a60946700f502f9945850cbc1880a0`.
+- Se reutilizó el trabajo previo de publicación mediante cherry-pick de `024e724` y `6cb0f91`, convertido en `4ed97b0` y `57bc426`.
+- Se añadieron las escrituras de producto `POST /api/v1/published-routes` y `PATCH /api/v1/published-routes/{publishedRouteId}` con JWT, autoridad de cuenta/titularidad, JSON estricto, idempotencia por recibo, conflicto de versión, transacción con `ReadConcern.Snapshot`/`WriteConcern.WMajority` y mapeo seguro de errores.
+- Las 6 lecturas recurrentes ya estaban en la base (`3bd4f13`, incluida en `8b46625`); no se presentan como trabajo nuevo.
+- Las 8 operaciones de producto están registradas pero **apagadas por defecto** mediante `Recurring:EnableReads=false` y `Recurring:EnableWrites=false`. Las 6 operaciones restantes siguen solo como laboratorio `[NonController]` en entorno `Testing`.
+- Compilación Release: 0 advertencias, 0 errores. Pruebas: Architecture 2/2, Contract 9/9, Integration 433/433, Security 26/26, Unit 357/357; total 827/827, 0 fallidas, 0 omitidas. TRX con SHA-256 en `test-results/`; la integración requirió serializar colecciones por memoria local (configuración solo en `bin/`, sin commit). Replica sets locales `rs0` (27018) y `rs000000000001` (27032), como CI.
+- Documentos de cierre: `docs/trazabilidad-recurrentes-v03.md` (matriz de las 14 operaciones) y `docs/informe-preguntas-profesor-backend.md` (respuestas y límites).
+- Bloqueos registrados para las 6 operaciones no productizadas: autoridad de vehículo/conductor y elegibilidad; política de ocurrencia/cancelación; autoridad de capacidad/saldo C08 y claves de firma; retención/rotación de idempotencia. Sin ratificación, no se exponen en producto.
+- El contrato v0.3 sigue candidato y con Gate SDD-1 **NO APROBADO**; no se declara implementación ratificada, publicada en Azure ni habilitada por defecto.
+- Se preservaron sin commit los cambios locales del usuario (`opencode.json`, `UsersController.cs`, `ApiFlowTests.cs`). No hubo push, merge, despliegue, llamadas a proveedores reales ni cambios de infraestructura.
+- Siguiente paso: obtener decisión humana sobre las 6 operaciones bloqueadas y autorización del contrato antes de cualquier exposición pública; luego, evidencia de CI por SHA y de Azure/TLS/réplicas/observabilidad/CD a cargo de Ulises.

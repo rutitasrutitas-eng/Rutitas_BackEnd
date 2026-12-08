@@ -1,0 +1,162 @@
+# Trazabilidad de las 14 operaciones recurrentes v0.3
+
+**Proyecto:** Rutitas Backend (este repositorio).
+**Fecha del informe:** 08/12/2026.
+**SHA evaluado:** `fdab5f08f7a60946700f502f9945850cbc1880a0`.
+**Rama:** `feature/recurring-writes-product`, creada desde `feature/backend-audit-endpoints` (`8b466256e7cee7400f6c83becab6566df1490cfd`) e independiente de `main`.
+**Contrato de referencia:** `specs/017-backend-recurring-bookings-contract/openapi-recurring-v03-candidate.yaml`, 14 operaciones, fecha 01/12/2026, commit documental `41ce2b8`, estado **candidato NO IMPLEMENTADO / Gate SDD-1 NO APROBADO**.
+**Estado de esta entrega:** implementación y pruebas locales; sin push, sin merge, sin despliegue, sin proveedores reales. No ratifica el contrato ni sustituye la aceptación humana.
+
+> El contrato v0.3 es un candidato. Este informe demuestra qué código existe y qué se probó localmente; **no** declara funcionalidad aprobada, publicada en Azure ni habilitada por defecto.
+
+## 1. Conteos separados (no mezclar)
+
+| Categoría | Cantidad | Detalle |
+|---|---:|---|
+| Operaciones del contrato v0.3 | 14 | 11 de v0.2 + 3 añadidas en v0.3 |
+| Operaciones recurrentes que existen en código (producto o laboratorio) | 14/14 | 8 en controlador de producto + 6 en controladores de laboratorio |
+| Operaciones recurrentes en el runtime normal de producto | **8** | 6 GET + 2 escrituras (`POST`, `PATCH`) |
+| Operaciones recurrentes con prueba de comportamiento en ruta de producto | **8** | `PublicationCreationProductHttpTests` + `PublishedRoutesRuntimeHttpTests` |
+| Operaciones recurrentes habilitadas **por defecto** | **0** | `Recurring:EnableReads=false` y `Recurring:EnableWrites=false` |
+| Operaciones recurrentes solo de laboratorio (no registradas en runtime normal) | **6** | Controladores `[NonController]`, inyectados solo por fábricas de prueba |
+| Operaciones recurrentes publicadas en Azure | **0** | Sin despliegue ni evidencia remota |
+| Operaciones recurrentes ratificadas | **0** | Gate SDD-1 NO APROBADO |
+| Endpoints totales del runtime normal documentado | 25 | Ver `BackendHttpInventoryTests.RuntimeOperations` |
+| Endpoints totales publicados en Azure | 0 | Sin evidencia de despliegue en este repositorio |
+
+Lectura correcta: **8/14** recorren la ruta de producto y están probadas cuando se encienden sus banderas; **6/14** existen solo como laboratorio; **14/14** tienen código, pero **0/14** está habilitado por defecto o ratificado. No debe reportarse “14/14 implementadas en producción”.
+
+## 2. Matriz operación por operación
+
+Leyenda de origen:
+- **Base**: ya estaba en el SHA base `8b46625` (commit de lectura `3bd4f13`, 07/12/2026).
+- **Nueva**: introducida en esta entrega por `fdab5f0` (08/12/2026).
+- **Lab**: código experimental previo, `[NonController]`, no forma parte del runtime normal.
+
+| # | operationId | Método y ruta (`/api/v1`) | Origen | Runtime | Guardia / autorización | Implementación | Contrato v0.3 | Prueba de comportamiento | Resultado |
+|---:|---|---|---|---|---|---|---|---|---|
+| 1 | `listPublishedRoutesCandidate` | `GET /published-routes` | Base (`3bd4f13`) | Producto | JWT + `Recurring:EnableReads` + `scope`/paginación | `PublishedRoutesController.List` | 01/12/2026 `41ce2b8` | `PublishedRoutesRuntimeHttpTests.SixReads…` y `ReadsUseProductAuthentication…` | PASS |
+| 2 | `createPublishedRouteCandidate` | `POST /published-routes` | Nueva (`fdab5f0`) | Producto | JWT + `Recurring:EnableWrites` + `Idempotency-Key` + autoridad de cuenta/ titularidad | `PublishedRoutesController.Create` | 01/12/2026 `41ce2b8` | `PublicationCreationProductHttpTests.CreatePersists…` y `WritesStayDisabled…` | PASS |
+| 3 | `listTripInstancesCandidate` | `GET /published-routes/{publishedRouteId}/trips` | Base (`3bd4f13`) | Producto | JWT + `Recurring:EnableReads` + rango de fechas/paginación | `PublishedRoutesController.Trips` | 01/12/2026 `41ce2b8` | `PublishedRoutesRuntimeHttpTests.SixReads…` | PASS |
+| 4 | `createTripInstanceCandidate` | `POST /published-routes/{publishedRouteId}/trips` | Lab | **No registrado** | Solo entorno `Testing` + inyección explícita de controlador; `[NonController]` | `FunctionalTripsController` (`CREATE_TRIP`) | 01/12/2026 `41ce2b8` | `Functional01TripsHttpTests` (23 casos) | PASS (lab) |
+| 5 | `getTripInstanceCandidate` | `GET /trips/{tripInstanceId}` | Base (`3bd4f13`) | Producto | JWT + `Recurring:EnableReads` | `PublishedRoutesController.Trip` | 01/12/2026 `41ce2b8` | `PublishedRoutesRuntimeHttpTests.SixReads…` | PASS |
+| 6 | `updateTripInstanceCandidate` | `PATCH /trips/{tripInstanceId}` | Lab | **No registrado** | Solo `Testing` + inyección explícita; `[NonController]` | `FunctionalTripsController` (`UPDATE_TRIP`) | 01/12/2026 `41ce2b8` | `Functional01TripsHttpTests` (`EditVersionAndHistoricalReplay`) | PASS (lab) |
+| 7 | `createBookingCandidate` | `POST /trips/{tripInstanceId}/bookings` | Lab | **No registrado** | Solo `Testing` + inyección explícita; `[NonController]` | `FunctionalTripsController` (`CREATE_BOOKING`) | 01/12/2026 `41ce2b8` | `Functional01TripsHttpTests` + `C0804AtomicBookingLabTests` (8) | PASS (lab) |
+| 8 | `listDriverTripBookingsCandidate` | `GET /trips/{tripInstanceId}/bookings` | Base (`3bd4f13`) | Producto | JWT + `Recurring:EnableReads` + proyección por rol | `PublishedRoutesController.Bookings` | 01/12/2026 `41ce2b8` | `PublishedRoutesRuntimeHttpTests.SixReads…` | PASS |
+| 9 | `listMyBookingsCandidate` | `GET /bookings/me` | Base (`3bd4f13`) | Producto | JWT + `Recurring:EnableReads` + identidad del JWT | `PublishedRoutesController.MyBookings` | 01/12/2026 `41ce2b8` | `PublishedRoutesRuntimeHttpTests.SixReads…` | PASS |
+| 10 | `cancelBookingCandidate` | `POST /bookings/{bookingId}/cancel` | Lab | **No registrado** | Solo `Testing` + inyección explícita; `[NonController]` | `FunctionalTripsController` (`CANCEL_BOOKING`) | 01/12/2026 `41ce2b8` | `Functional01TripsHttpTests` + `C0804AtomicBookingLabTests` | PASS (lab) |
+| 11 | `updatePublishedRouteCandidate` | `PATCH /published-routes/{publishedRouteId}` | Nueva (`fdab5f0`) | Producto | JWT + `Recurring:EnableWrites` + `Idempotency-Key` + `expectedVersion` + titularidad | `PublishedRoutesController.Update` | 01/12/2026 `41ce2b8` | `PublicationCreationProductHttpTests.UpdateIsOwnerOnly…` | PASS |
+| 12 | `getPublishedRouteCandidate` | `GET /published-routes/{publishedRouteId}` | Base (`3bd4f13`) | Producto | JWT + `Recurring:EnableReads` + visibilidad por propietario | `PublishedRoutesController.Detail` | 01/12/2026 `41ce2b8` | `PublishedRoutesRuntimeHttpTests.SixReads…` | PASS |
+| 13 | `cancelTripCandidate` | `POST /trips/{tripInstanceId}/cancel` | Lab | **No registrado** | Solo `Testing` + inyección explícita; `[NonController]` | `FunctionalTripsController` (`CANCEL_TRIP`) | 01/12/2026 `41ce2b8` | `RecurringIntegratedLab02Tests` (8) | PASS (lab) |
+| 14 | `issueIdempotencyKeyCandidate` | `POST /idempotency/keys` | Lab | **No registrado** | Solo `Testing` + inyección explícita; `[NonController]` | `IsolatedIdempotencyController` | 01/12/2026 `41ce2b8` | `Functional01IssuerHttpTests` (20) + `C0805IssuerRecoveryTests` (18) | PASS (lab) |
+
+## 3. Pruebas y evidencia
+
+### 3.1 Comando de compilación
+
+```powershell
+dotnet build Rutitas.Api/Rutitas.Api.slnx -c Release
+```
+
+Resultado en el árbol de trabajo actual: **0 advertencias, 0 errores** (15,63 s). El árbol de trabajo tiene cambios locales del usuario no confirmados (`UsersController.cs`, `ApiFlowTests.cs`, `opencode.json`); no se modificaron ni se commitearon. El binario con el que se generó el TRX de 433 casos no incluía la prueba local añadida `ProfileResponseDisallowsCaching` (verificada ausente en el TRX), por lo que los conteos corresponden al código de `fdab5f0`.
+
+### 3.2 Comandos por suite (idénticos a `.github/workflows/ci.yml`)
+
+```powershell
+dotnet test <proyecto> -c Release --no-build --no-restore `
+  --logger "trx;LogFileName=<Suite>.trx" `
+  --results-directory test-results/<Suite> `
+  --collect:"XPlat Code Coverage"
+```
+
+Replica sets locales requeridos, igual que CI:
+
+```powershell
+docker run -d --name rutitas-delete001-ci -p 127.0.0.1:27018:27017 mongo:7.0 --replSet rs0 --bind_ip_all
+docker exec rutitas-delete001-ci mongosh --quiet --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]})"
+
+docker run -d --name rutitas-authrev019a-ci -p 127.0.0.1:27032:27017 mongo:7.0 --replSet rs000000000001 --bind_ip_all
+docker exec rutitas-authrev019a-ci mongosh --quiet --eval "rs.initiate({_id:'rs000000000001',members:[{_id:0,host:'localhost:27017'}]})"
+
+$env:RUTITAS_DELETE001_TEST_MONGO='mongodb://127.0.0.1:27018/?directConnection=true&replicaSet=rs0'
+$env:RUTITAS_AUTHREV019A_MONGO='mongodb://127.0.0.1:27032/?directConnection=true&replicaSet=rs000000000001'
+```
+
+### 3.3 Resultados y TRX (SHA `fdab5f0`)
+
+| Suite | Total | Aprobadas | Fallidas | Omitidas | SHA-256 del TRX |
+|---|---:|---:|---:|---:|---|
+| Rutitas.ArchitectureTests | 2 | 2 | 0 | 0 | `C573D94239EFF757366DD4EC4BB8CF53984E694B5F2A9520A0FBB13C20437215` |
+| Rutitas.ContractTests | 9 | 9 | 0 | 0 | `D92FE8E5BD69A3688DE98B81554BFD033F93B87A7E606F1F487B61BC25F79908` |
+| Rutitas.IntegrationTests | 433 | 433 | 0 | 0 | `368C23F83F6F9E38AB4857CD5ECBFB8692A3702B0F55EE1156128B051F99656E` |
+| Rutitas.SecurityTests | 26 | 26 | 0 | 0 | `DCF920E4FECA8582DC5ABC5322C7CCD27160C4AB76DFA9B1246608CAD2C9FC71` |
+| Rutitas.UnitTests | 357 | 357 | 0 | 0 | `CCDAA24638EC6CC38BB16E5A89EED0EF15E7AC6AFE14812765FBE173BDC651D1` |
+| **Total** | **827** | **827** | **0** | **0** | — |
+
+Entorno de ejecución: Windows, .NET SDK `10.0.404`, Docker `25.0.2`, MongoDB `7.0.45`, fecha `2026-12-08` (integración de 11:21:43 a 11:24:25, hora local `-06:00`).
+
+**Mitigación local de memoria:** el host paralelo de integración agotó los 16 GB de la máquina y xUnit abortó con “Out of memory”. Para obtener evidencia verde se colocó, solo en `bin/Release/net10.0/` y sin commit, un `xunit.runner.json` con `parallelizeTestCollections=false` y `maxParallelThreads=1`. Esto no cambia el producto ni la configuración de CI; CI usa la paralelización por defecto. La evidencia es reproducible con esa condición documentada.
+
+### 3.4 Cobertura de comportamiento de las operaciones de producto
+
+| Operación | Caso de prueba | Qué demuestra |
+|---|---|---|
+| Crear publicación | `CreatePersistsReplaysAndRejectsKeyReuseInLocalReplicaSet` | 401 anónimo, 201 con JWT, persistencia en `recurringPublications`, recibo en `recurringPublicationCreationReceipts`, replay con la misma clave, 409 al reutilizar clave, 400 por cuerpo inválido y clave faltante |
+| Editar publicación | `UpdateIsOwnerOnlyVersionedIdempotentAndReplaysInLocalReplicaSet` | 200 del propietario, replay idempotente, 409 por versión obsoleta, no-op que conserva versión, 404 para propietario ajeno |
+| Lecturas (6) | `SixReadsReturnScopedProjectionsFromLocalMongo` | Proyecciones acotadas por actor y datos sembrados en MongoDB local |
+| Banderas | `ReadsUseProductAuthenticationAndFlagWithoutEnablingWrites`, `WritesStayDisabledUnlessTheRuntimeOptsIn` | 401 sin JWT, 404 con banderas apagadas, escrituras no habilitadas por lecturas |
+| Inventario | `BackendHttpInventoryTests.NormalRuntimeOnlyRegistersDocumentedOperations` | Las 25 rutas de producto, ni más ni menos, incluidos `POST`/`PATCH` de publicaciones |
+
+## 4. Bloqueos de las 6 operaciones restantes
+
+Estas operaciones no se exponen en el runtime de producto porque faltan decisiones de negocio/seguridad que no pueden inventarse:
+
+| Operación | Decisión faltante | Responsable | Evidencia requerida para desbloquear |
+|---|---|---|---|
+| `CREATE_TRIP` | Autoridad de vehículo/conductor y elegibilidad; procedencia del catálogo | Producto + Seguridad | Spec aprobada de conductor/vehículo y regla de elegibilidad verificable en servidor |
+| `UPDATE_TRIP` | Política de ocurrencia, zona horaria, capacidad e histórico | Producto | Regla de ocurrencia y límites de edición aprobados |
+| `CANCEL_TRIP` | Efecto sobre reservas activas, saldo y ventana de cancelación | Producto | Política de cancelación y restitución aprobada |
+| `CREATE_BOOKING` | Autoridad de capacidad/saldo (C08) y clave de firma emitida por servidor | Producto + Seguridad | Diseño C08 aprobado y gestión de claves |
+| `CANCEL_BOOKING` | Restitución única, concurrencia y estados terminales | Producto | Regla de restitución y reconciliación aprobada |
+| `POST /idempotency/keys` | Retención, tombstones, recuperación y rotación de claves | Seguridad + Producto | Política de idempotencia y claves aprobada |
+
+Las propuestas C08 de recuperación/reconciliación son documentos separados; no están ratificadas y no se presentan como comportamiento de producto.
+
+## 5. Qué prueba el código y qué debe evidenciar Ulises
+
+**Este repositorio prueba (local):**
+- Registro de las 25 rutas de producto y ausencia de las 6 de laboratorio en runtime normal.
+- Rechazo 401 sin JWT; 403/404 por autorización y visibilidad.
+- Banderas independientes y apagadas por defecto.
+- Validación estricta de JSON, `Idempotency-Key`, límites de cuerpo y versión.
+- Idempotencia por recibo y replay; conflicto por reutilización de clave.
+- Transacción con `ReadConcern.Snapshot` y `WriteConcern.WMajority` en replica set local.
+- Actualización condicional y conflicto de versión.
+- Persistencia y lecturas en MongoDB local.
+
+**Ulises debe evidenciar (no lo prueba este repositorio):**
+- Aprovisionamiento real de Azure y topología de replica set administrado.
+- TLS/HSTS en el borde, certificados y terminación.
+- Balanceo de carga y health checks reales.
+- Observabilidad: logs, métricas, trazas y alertas configuradas y verificadas.
+- Pipeline CD, secretos, permisos de despliegue y rollback.
+- Copias de seguridad/restauración y límites de costo.
+- Llamadas a proveedores reales (no se hicieron) y cumplimiento de TLS.
+- Publicación efectiva de endpoints en Azure (hoy: 0).
+
+## 6. Agentes y skills
+
+- **Configurados:** 5 subagentes (`backend-arquitecto`, `backend-revisor-calidad`, `backend-revisor-contratos`, `backend-revisor-sdd`, `backend-revisor-seguridad`) y 5 skills (`backend-analizar-arquitectura`, `backend-crear-especificacion`, `backend-crear-plan`, `backend-desglosar-tareas`, `backend-validar-coherencia-sdd`), todos de solo lectura y con `webfetch`/`websearch`/`task` denegados.
+- **Utilizados en esta entrega:** ninguno. La implementación y las pruebas se ejecutaron directamente; no se invocaron subagentes ni skills para programar.
+
+## 7. Advertencia sobre Móvil
+
+No existe un repositorio móvil en este espacio de trabajo. Cualquier resultado de Móvil es no verificable aquí y **no debe atribuirse a este repositorio Backend**. Este informe solo cubre Backend.
+
+## 8. Limitaciones del informe
+
+- El contrato v0.3 sigue siendo candidato y no ratificado; la implementación es retrospectiva respecto de un contrato no aprobado.
+- La evidencia es local (Windows + Docker); no hay run de CI por SHA ni despliegue remoto en esta entrega.
+- El TRX de integración requirió serialización local por memoria; CI no usa esa mitigación.
+- Los conteos de las 6 operaciones de laboratorio son pruebas de laboratorio, no de producto.
+- No se hicieron push, merge, despliegue, llamadas a proveedores reales ni cambios de infraestructura.
