@@ -38,8 +38,11 @@ builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddControllers();
 builder.Services.AddSingleton<MongoPublicationQueries>();
 builder.Services.AddSingleton<Rutitas.Api.Services.RecurringTripQueries>();
-builder.Services.AddSingleton<Rutitas.Application.Interfaces.IVehicleEligibilityAuthority,
-    Rutitas.Infrastructure.Repositories.MongoVehicleEligibilityAuthority>();
+builder.Services.AddSingleton<Rutitas.Infrastructure.Repositories.MongoVehicleEligibilityAuthority>();
+builder.Services.AddSingleton<Rutitas.Application.Interfaces.IVehicleEligibilityAuthority>(
+    sp => sp.GetRequiredService<Rutitas.Infrastructure.Repositories.MongoVehicleEligibilityAuthority>());
+builder.Services.AddSingleton<Rutitas.Application.Interfaces.IVehicleRegistry>(
+    sp => sp.GetRequiredService<Rutitas.Infrastructure.Repositories.MongoVehicleEligibilityAuthority>());
 builder.Services.AddSingleton<Rutitas.Api.Services.MongoRecurringTripWriteStore>();
 builder.Services.AddOpenApi();
 
