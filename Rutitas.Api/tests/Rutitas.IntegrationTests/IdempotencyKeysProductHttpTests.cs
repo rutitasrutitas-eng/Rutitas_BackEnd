@@ -109,6 +109,18 @@ public sealed class IdempotencyKeysProductHttpTests
                 Assert.Equal("IDEMPOTENCY_INTENT_CONFLICT", await CodeAsync(conflict));
             }
 
+            using (var other = configured.CreateClient())
+            {
+                await SignInAsync(other);
+                using var blocked = await PostJsonAsync(other, "/api/v1/published-routes",
+                    publication, ct, credential);
+                Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+                Assert.Equal("IDEMPOTENCY_KEY_REUSED", await CodeAsync(blocked));
+            }
+
+            Assert.Equal(0, await db.GetCollection<BsonDocument>("recurringPublications")
+                .CountDocumentsAsync(new BsonDocument(), cancellationToken: ct));
+
             // The issued key performs one publication creation and replays its stored result.
             using (var created = await PostJsonAsync(owner, "/api/v1/published-routes",
                 publication, ct, credential))

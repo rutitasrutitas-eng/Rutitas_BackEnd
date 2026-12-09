@@ -58,6 +58,8 @@ public sealed class MongoIdempotencyCredentialStore(IMongoDatabase database)
     {
         if (issued is null) return;
         if (issued["_id"].AsString != credentialHash
+            || issued["account"].AsString != binding.Account
+            || issued["environment"].AsString != binding.Environment
             || issued["operation"].AsString != binding.Operation
             || (issued["resource"].IsBsonNull ? null : issued["resource"].AsString) != binding.ResourceId
             || issued["fingerprint"].AsString != binding.Fingerprint)
