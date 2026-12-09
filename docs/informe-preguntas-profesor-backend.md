@@ -159,3 +159,13 @@ Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`. Los apartados 1–9 
 - **Conteos vigentes:** runtime normal **37** rutas; operaciones recurrentes de producto **14/14**; C08 implementado **1/3**; operaciones habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure con estas rutas **0**; llamadas reales a Azure Maps **0**.
 - **Pendientes:** ratificación del contrato, firma/rotación/revocación de credenciales, purga y búsqueda durable más allá de 7 días, AccountId/token Entra con RBAC y cuota, versiones upstream, licenciamiento/caché, validación remota con Ulises, URL HTTPS de Azure Testing y bundle ausente.
 - **Límites:** sin push, merge, despliegue, Azure real, proveedores reales ni cambios de infraestructura; `opencode.json` se preservó sin commit. Gate SDD-1 **NO APROBADO**.
+
+## 11. Estado de Content Safety, recomendaciones y PUSH/FCM
+
+Detalle y bloqueos exactos en [`docs/estado-proveedores-restantes-b996213.md`](estado-proveedores-restantes-b996213.md). Este apartado distingue tres niveles: adaptador implementado, prueba aislada y proveedor real acreditado.
+
+- **Content Safety:** adaptador **Mock** implementado y probado en aislamiento; dos rutas (`/moderation/text`, `/moderation/image`) apagadas por defecto y restringidas a `Testing`; **proveedor real no implementado ni acreditado**. Faltan autorización/credencial de Azure AI Content Safety, contrato ratificado y dictamen nativo de SkiaSharp/seguridad.
+- **Recomendaciones:** motor y adaptador de **laboratorio**; la ruta `POST /api/v1/recommendations/routes` sólo se habilita con `Recommendations:EnablePublicFixtureLab`, Mongo local aislado y loopback. La fuente es el fixture sintético `ML04_PUBLIC_FIXTURE_V1`, **no una fuente definitiva**. Faltan decisión de fuente autoritativa, contrato, autorización por actor y pruebas del motor.
+- **PUSH/FCM:** no hay código, contrato, proveedor ni credenciales. Se documentaron **cinco propuestas no implementadas** (registro y revocación de dispositivo, bandeja, marcado de lectura y preferencias) y cinco eventos candidatos. Faltan decisión de proveedor, consentimiento, retención y contrato OpenAPI.
+- **Conteo de proveedores reales acreditados:** Azure Maps **0**, Content Safety **0**, PUSH/FCM **0**. Sólo hay pruebas con upstream controlado o Mock; ninguna sustituye una llamada real autorizada.
+- **Límites:** sin push, merge, despliegue, recursos Azure, secretos nuevos ni cambios de infraestructura; `opencode.json` se preservó sin commit.

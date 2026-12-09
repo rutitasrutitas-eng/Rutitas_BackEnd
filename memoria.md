@@ -256,3 +256,13 @@ Presupuesto adicional autorizado: 0 MXN.
 - Inventario: runtime normal **37** rutas (Maps ya existia); operaciones recurrentes **14/14**; C08 **1/3**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure con estas rutas **0**; llamadas reales a Azure Maps **0**.
 - Pendientes: AccountId/token Entra autorizado, RBAC y cuota, versiones upstream definitivas, licenciamiento/atribucion/cache, proveedor cartografico Android y ratificacion del contrato MAPS-001.
 - Sin push, sin merge, sin despliegue, sin Azure real, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Estado de proveedores restantes (2026-12-08, reporte)
+
+- Documento: `docs/estado-proveedores-restantes-b996213.md`, referido al codigo probado `b996213` y al cierre documental `ec7b1db`.
+- **Azure Maps:** adaptador implementado y probado con upstream controlado; proveedor real **no acreditado** (0 llamadas).
+- **Content Safety:** dos rutas (`/moderation/text`, `/moderation/image`) con `MockContentSafetyProvider`, apagadas por defecto y restringidas a Testing; proveedor real **no implementado ni acreditado**, contrato candidato y auditoria nativa pendiente.
+- **Recomendaciones:** `POST /api/v1/recommendations/routes` sigue siendo laboratorio aislado con fixture sintetico `ML04_PUBLIC_FIXTURE_V1`; **no** usa fuente definitiva, no tiene contrato de producto y carece de pruebas unitarias del motor.
+- **PUSH/FCM:** no hay contrato, proveedor, credenciales ni codigo. Se documentaron cinco propuestas no implementadas (registro/revocacion de dispositivo, bandeja, marcado de lectura y preferencias) y cinco eventos candidatos.
+- Bloqueos exactos: autorizacion/credencial Azure Content Safety y dictamen nativo; decision de fuente definitiva y contrato de recomendaciones; decision de proveedor PUSH/FCM, consentimiento y retencion.
+- Sin push, merge, despliegue, recursos Azure, secretos nuevos ni cambios de infraestructura. `opencode.json` se preservo sin commit.
