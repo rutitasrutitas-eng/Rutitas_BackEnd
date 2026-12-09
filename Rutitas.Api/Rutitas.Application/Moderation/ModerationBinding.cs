@@ -56,5 +56,5 @@ public sealed record ModerationBinding(
          ModerationContexts.IsImage(Context)) &&
         ContentHash is { Length: 64 } &&
         ContentHash.All(Uri.IsHexDigit) &&
-        PolicyVersion == ModerationPolicy.Version;
+        PolicyVersion is ModerationPolicy.Version or ModerationPolicy.AzureVersion;
 }

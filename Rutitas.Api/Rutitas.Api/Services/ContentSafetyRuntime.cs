@@ -35,7 +35,8 @@ public sealed class ContentSafetyRuntime
         TimeProvider clock,
         IContentSafetyProvider? syntheticProvider = null,
         bool? enableText = null,
-        bool? enableImage = null)
+        bool? enableImage = null,
+        Func<IContentSafetyProvider>? azureProvider = null)
     {
         ArgumentNullException.ThrowIfNull(clock);
 
@@ -62,10 +63,11 @@ public sealed class ContentSafetyRuntime
                 StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "Content Safety Mock is restricted to Testing.");
+                "Candidate Content Safety is restricted to Testing.");
         }
 
-        if (provider is not null &&
+        var azure = provider == "Azure";
+        if (!azure && provider is not null &&
             !string.Equals(
                 provider,
                 "Mock",
@@ -82,14 +84,14 @@ public sealed class ContentSafetyRuntime
 
         var validator = new SkiaImageContentValidator();
 
-        var providerInstance =
-            syntheticProvider ??
-            new MockContentSafetyProvider(
-                ApprovedFixture.Value.Content);
+        var providerInstance = azure
+            ? azureProvider?.Invoke() ?? throw new InvalidOperationException("Azure Content Safety is not configured.")
+            : syntheticProvider ?? new MockContentSafetyProvider(ApprovedFixture.Value.Content);
+        var policy = new ModerationPolicy(azure ? ModerationPolicy.AzureVersion : ModerationPolicy.Version);
 
         var service = textEnabled ? new ContentModerationService(
             providerInstance,
-            new ModerationPolicy(),
+            policy,
             store,
             clock,
             TimeSpan.FromSeconds(8)) : null;
@@ -97,7 +99,7 @@ public sealed class ContentSafetyRuntime
         var imageService = imageEnabled ? new ImageModerationService(
             validator,
             providerInstance,
-            new ModerationPolicy(),
+            policy,
             store,
             clock) : null;
 

@@ -420,6 +420,7 @@ builder.Services.AddScoped<
     Rutitas.Api.Services.AccountDeletionAdmissionFilter>();
 
 Rutitas.Api.Maps.MapsRegistration.Add(builder.Services, builder.Configuration);
+Rutitas.Api.Services.ContentSafetyAzureRegistration.Add(builder.Services);
 
 builder.Services.AddSingleton<
     Rutitas.Api.Services.ContentSafetyRuntime>(sp =>
@@ -436,7 +437,8 @@ builder.Services.AddSingleton<
         configuration["ContentSafety:Provider"],
         sp.GetRequiredService<TimeProvider>(),
         enableText: configuration.GetValue<bool?>("ContentSafety:EnableText"),
-        enableImage: configuration.GetValue<bool?>("ContentSafety:EnableImage"));
+        enableImage: configuration.GetValue<bool?>("ContentSafety:EnableImage"),
+        azureProvider: () => Rutitas.Api.Services.ContentSafetyAzureRegistration.Create(sp, configuration));
 });
 
 Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
