@@ -134,3 +134,15 @@ No. No hay repositorio móvil en este espacio de trabajo. Cualquier resultado de
 - No se modificó ni commiteó `opencode.json`; los demás cambios locales quedaron en commits de la rama.
 - La regresión e integración completas del candidato `dff12a4f` siguen pendientes; los 12/12 focalizados no las sustituyen.
 - La evidencia es local y reproducible con los comandos y la condición de serialización documentados.
+
+## 9. Ampliación: escritura de viajes con autoridad de vehículo (`70038f1`)
+
+Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`, creada desde `feature/recurring-writes-product` (`bc6025f`). Este apartado amplía el informe; no cambia lo dicho sobre `dff12a4f`.
+
+- **Implementado:** `POST /api/v1/published-routes/{publishedRouteId}/trips` en el runtime de producto, apagado por defecto con `Recurring:EnableWrites=false` (responde `404`) y autenticado con JWT (`401` sin credencial).
+- **Fuente del vehículo:** colección `vehicles` en servidor. El cliente solo envía `vehicleId`; el servidor exige propietario, `status=verified`, asientos 1..4 y capacidad no mayor a los asientos habilitados. No se aceptan datos de vehículo declarados por el cliente.
+- **Respeto a decisiones abiertas:** el registro/revisión de vehículos de `005-conductores-documentos`, la elegibilidad del conductor y el protocolo de reprogramación siguen pendientes; `mode` distinto de `SCHEDULED` devuelve `409 RESCHEDULE_NOT_ENABLED` y no se inventó transferencia de reservas.
+- **Probado localmente:** Architecture 2/2, Contract 9/9, Unit 372/372, Security 26/26, Integration 439/439; total **848/848**, 0 fallidas, 0 omitidas. TRX en `test-results/recurring-writes-vehicles-70038f1/` con SHA-256 en [`docs/candidato-escrituras-vehiculos-70038f1.md`](candidato-escrituras-vehiculos-70038f1.md).
+- **No disponible en Azure:** la rama no se desplegó; las banderas siguen apagadas. **No acreditado desde Android:** no hay repositorio móvil aquí.
+- **Sigue bloqueado:** las cinco escrituras restantes, la emisión de claves de idempotencia (C08), el registro de vehículos y la reprogramación. Gate SDD-1 **NO APROBADO**.
+- Sin push, merge, despliegue ni cambios de infraestructura; `opencode.json` se preservó sin commit.

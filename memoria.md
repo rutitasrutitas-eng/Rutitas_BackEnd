@@ -193,3 +193,16 @@ Presupuesto adicional autorizado: 0 MXN.
 - Los 8/8 acreditan el correctivo focalizado de no-store; no sustituyen la regresion completa. La regresion e integracion completas del candidato siguen pendientes.
 - Documentos actualizados: `docs/candidato-siete-lecturas-dff12a4.md` (nuevo), `docs/informe-preguntas-profesor-backend.md` y `docs/trazabilidad-recurrentes-v03.md`.
 - Sin push, sin merge, sin despliegue del candidato, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Escritura de viajes con autoridad de vehículo (2026-12-08, nuevo incremento)
+
+- Rama `feature/recurring-writes-vehicles`, creada desde `feature/recurring-writes-product` (`bc6025f`) e independiente de `main`. Commit de código y pruebas: `70038f1` (`feat(recurring): create trips against a server-side vehicle authority`).
+- Se productiza una escritura: `POST /api/v1/published-routes/{publishedRouteId}/trips`, guardada por `Recurring:EnableWrites` (404 con la bandera apagada, 401 sin JWT).
+- La elegibilidad del vehículo se resuelve en servidor contra la colección `vehicles`: propietario, `status=verified`, asientos 1..4 y capacidad solicitada no mayor a los asientos habilitados. El cliente solo envía `vehicleId`; no puede declarar marca, modelo, color ni asientos.
+- Se agregaron `VehicleEligibility` (dominio), `IVehicleEligibilityAuthority` (puerto), `MongoVehicleEligibilityAuthority` (adaptador candidato), `TripCreationJsonInput` (parser estricto), `MongoRecurringTripWriteStore` (transacción, recibos de idempotencia y guardas de conductor/vehículo) y las pruebas `VehicleEligibilityTests` (15) y `TripCreationProductHttpTests` (2).
+- Decisiones abiertas respetadas: el registro/revisión de vehículos de `005-conductores-documentos`, la elegibilidad del conductor y la reprogramación siguen pendientes. `mode` distinto de `SCHEDULED` devuelve `409 RESCHEDULE_NOT_ENABLED`; no se inventó transferencia de reservas.
+- Evidencia local: compilación Release 0 advertencias/0 errores; Architecture 2/2, Contract 9/9, Unit 372/372, Security 26/26, Integration 439/439; total **848/848**, 0 fallidas, 0 omitidas. TRX en `test-results/recurring-writes-vehicles-70038f1/`; SHA-256 en `docs/candidato-escrituras-vehiculos-70038f1.md`.
+- Inventario: runtime normal de 25 a **26** rutas; operaciones recurrentes de producto de 8 a **9/14**; probadas en ruta de producto **9/14**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
+- Se actualizaron `docs/trazabilidad-recurrentes-v03.md`, `docs/informe-preguntas-profesor-backend.md` y se creó `docs/candidato-escrituras-vehiculos-70038f1.md`.
+- Bloqueos que persisten: las cinco escrituras restantes y la emisión de claves de idempotencia (C08), el registro/revisión de vehículos, la reprogramación, la URL HTTPS de Azure Testing, el bundle `Rutitas_6567172_AzureTesting.bundle` ausente y la validación remota autenticada con Ulises. Gate SDD-1 **NO APROBADO**.
+- Sin push, sin merge, sin despliegue, sin Azure, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.

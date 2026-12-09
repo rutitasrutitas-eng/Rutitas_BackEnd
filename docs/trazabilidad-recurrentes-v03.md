@@ -177,3 +177,15 @@ No existe un repositorio móvil en este espacio de trabajo. Cualquier resultado 
 - El TRX de integración requirió serialización local por memoria; CI no usa esa mitigación.
 - Los conteos de las 6 operaciones de laboratorio son pruebas de laboratorio, no de producto.
 - No se hicieron push, merge, despliegue, llamadas a proveedores reales ni cambios de infraestructura.
+
+## 9. Incremento posterior: escritura de viajes con autoridad de vehículo (`70038f1`)
+
+Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`, creada desde `feature/recurring-writes-product` (`bc6025f`). La matriz de las secciones 1 a 8 describe el estado de `fdab5f0`; este apartado registra el incremento posterior y no reescribe la evidencia anterior.
+
+- `createTripInstanceCandidate` (`POST /published-routes/{publishedRouteId}/trips`) pasa de **solo laboratorio** a **producto guardado**: existe en el runtime normal, responde `404` con `Recurring:EnableWrites=false` y `401` sin JWT.
+- La elegibilidad del vehículo se resuelve en servidor contra `vehicles` (propietario, `status=verified`, asientos 1..4); el cliente no puede declarar marca, modelo, color ni asientos. El registro/revisión de vehículos sigue pendiente y no ratificado.
+- La reprogramación sigue fuera de alcance: `mode` distinto de `SCHEDULED` devuelve `409 RESCHEDULE_NOT_ENABLED`.
+- Conteos actualizados de este incremento: operaciones recurrentes de producto **9/14**; operaciones recurrentes probadas en ruta de producto **9/14**; endpoints del runtime normal **26**; operaciones habilitadas por defecto **0**; operaciones ratificadas **0**.
+- Evidencia: Architecture 2/2, Contract 9/9, Unit 372/372, Security 26/26, Integration 439/439; total **848/848**, 0 fallidas, 0 omitidas. TRX en `test-results/recurring-writes-vehicles-70038f1/`; SHA-256 y detalle en [`docs/candidato-escrituras-vehiculos-70038f1.md`](candidato-escrituras-vehiculos-70038f1.md).
+- Las cinco escrituras restantes y la emisión de claves de idempotencia siguen bloqueadas por las decisiones de la sección 4 (C08, cancelación/restitución, reprogramación y registro de vehículos).
+- Sin push, merge, despliegue, Azure ni cambios de infraestructura. `opencode.json` se preservó sin commit.
