@@ -5,6 +5,7 @@ COPY ["Rutitas.Api/Rutitas.Api.csproj", "Rutitas.Api/"]
 COPY ["Rutitas.Application/Rutitas.Application.csproj", "Rutitas.Application/"]
 COPY ["Rutitas.Domain/Rutitas.Domain.csproj", "Rutitas.Domain/"]
 COPY ["Rutitas.Infrastructure/Rutitas.Infrastructure.csproj", "Rutitas.Infrastructure/"]
+COPY ["Rutitas.RouteRecommender/Rutitas.RouteRecommender.csproj", "Rutitas.RouteRecommender/"]
 RUN dotnet restore "Rutitas.Api/Rutitas.Api.csproj"
 COPY . .
 RUN dotnet publish "Rutitas.Api/Rutitas.Api.csproj" -c Release -o /app/publish --no-restore /p:UseAppHost=false

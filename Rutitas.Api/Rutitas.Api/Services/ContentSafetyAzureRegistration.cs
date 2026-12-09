@@ -24,6 +24,16 @@ internal static class ContentSafetyAzureRegistration
     internal static IContentSafetyProvider Create(IServiceProvider services, IConfiguration configuration)
     {
         var clients = services.GetRequiredService<IHttpClientFactory>();
+        return new AzureContentSafetyProvider(clients.CreateClient("ContentSafety.Azure"),
+            configuration["ContentSafety:Azure:Endpoint"] ?? string.Empty,
+            configuration["ContentSafety:Azure:ApiVersion"] ?? "2024-09-01",
+            CreateTokenSource(clients, configuration["ContentSafety:Azure:ClientId"],
+                "https://cognitiveservices.azure.com"));
+    }
+
+    internal static Func<CancellationToken, Task<string>> CreateTokenSource(
+        IHttpClientFactory clients, string? clientId, string resource)
+    {
         var address = Environment.GetEnvironmentVariable("IDENTITY_ENDPOINT");
         var header = Environment.GetEnvironmentVariable("IDENTITY_HEADER");
         if (!Uri.TryCreate(address, UriKind.Absolute, out var identityEndpoint)
@@ -32,8 +42,7 @@ internal static class ContentSafetyAzureRegistration
             || identityEndpoint.Fragment.Length != 0 || string.IsNullOrWhiteSpace(header))
             throw new InvalidOperationException("Container Apps managed identity is not configured.");
 
-        var clientId = configuration["ContentSafety:Azure:ClientId"];
-        var identityQuery = "api-version=2019-08-01&resource=https%3A%2F%2Fcognitiveservices.azure.com";
+        var identityQuery = "api-version=2019-08-01&resource=" + Uri.EscapeDataString(resource);
         if (!string.IsNullOrWhiteSpace(clientId))
         {
             if (!Guid.TryParseExact(clientId, "D", out var identityId) || identityId == Guid.Empty)
@@ -47,10 +56,7 @@ internal static class ContentSafetyAzureRegistration
             Query = identityQuery
         }.Uri;
 
-        return new AzureContentSafetyProvider(clients.CreateClient("ContentSafety.Azure"),
-            configuration["ContentSafety:Azure:Endpoint"] ?? string.Empty,
-            configuration["ContentSafety:Azure:ApiVersion"] ?? "2024-09-01",
-            async ct =>
+        return async ct =>
             {
                 // Container Apps supplies and refreshes the token; never persist it in app settings.
                 using var client = clients.CreateClient("ContentSafety.Identity");
@@ -62,6 +68,6 @@ internal static class ContentSafetyAzureRegistration
                 return payload.TryGetProperty("access_token", out var token)
                     ? token.GetString() ?? string.Empty
                     : string.Empty;
-            });
+            };
     }
 }
