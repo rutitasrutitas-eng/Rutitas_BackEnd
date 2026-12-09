@@ -12,6 +12,7 @@ using Rutitas.Api.Services;
 using Rutitas.Application.Interfaces;
 using Rutitas.Application.RecurringIdempotency;
 using Rutitas.Application.RecurringPublications;
+using Rutitas.Application.RecurringTrips;
 using Rutitas.Domain.Entities;
 using Rutitas.Domain.RecurringTrips;
 using Rutitas.Infrastructure.Repositories;
@@ -23,7 +24,8 @@ namespace Rutitas.Api.Controllers;
 [Route("api/v1/published-routes")]
 public sealed class PublishedRoutesController(MongoPublicationQueries publications, RecurringTripQueries recurring,
     IMongoDatabase database, IPublicationAuthority authority, TimeProvider clock,
-    IHostEnvironment environment, IConfiguration configuration)
+    IHostEnvironment environment, IConfiguration configuration, IUserRepository users,
+    IVehicleEligibilityAuthority vehicles, MongoRecurringTripWriteStore tripWrites)
     : ControllerBase
 {
     private static readonly Regex IdempotencyKeyPattern = new(@"\A[A-Za-z0-9._~-]{32,2048}\z",
@@ -260,6 +262,165 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
         }
         catch (Exception ex) when (ex is MongoException or TimeoutException or InvalidOperationException
             or JsonException or KeyNotFoundException)
+        {
+            return Error(503, "RESULT_UNKNOWN");
+        }
+    }
+
+    [HttpPost("{publishedRouteId}/trips")]
+    public async Task<IActionResult> CreateTrip(string publishedRouteId, CancellationToken ct)
+    {
+        Response.Headers["Cache-Control"] = "no-store";
+        if (!configuration.GetValue<bool>("Recurring:EnableWrites"))
+            return Error(404, "NOT_FOUND");
+
+        var subjects = User.FindAll("sub").Select(claim => claim.Value).ToArray();
+        if (User.Identity?.IsAuthenticated != true || subjects.Length != 1 || string.IsNullOrWhiteSpace(subjects[0]))
+            return Error(401, "UNAUTHENTICATED");
+        var actor = subjects[0];
+
+        if (!ResourceIdPattern.IsMatch(publishedRouteId) || Request.Query.Count != 0
+            || !string.Equals(Request.ContentType?.Split(';', 2)[0].Trim(), "application/json",
+                StringComparison.OrdinalIgnoreCase))
+            return Error(400, "INVALID_REQUEST");
+        if (!Request.Headers.TryGetValue("Idempotency-Key", out var keyValues)
+            || keyValues.Count != 1 || keyValues[0] is not { } credential
+            || !IdempotencyKeyPattern.IsMatch(credential))
+            return Error(400, "INVALID_IDEMPOTENCY_KEY");
+        if (Request.ContentLength > 65536)
+            return Error(400, "LIMIT_EXCEEDED");
+
+        CreateTripInstance input;
+        byte[] body;
+        try
+        {
+            body = await ReadBodyAsync(ct);
+            input = TripCreationJsonInput.Parse(StrictUtf8.GetString(body));
+        }
+        catch (PublicationRuleException ex)
+        {
+            return Error(ex.Status, ex.Code);
+        }
+        catch (Exception ex) when (ex is ArgumentException or JsonException or InvalidOperationException)
+        {
+            return Error(400, "INVALID_REQUEST");
+        }
+
+        // Rescheduling protocol (PREPARED/ACTIVATE) is still an open decision; this
+        // increment must not invent it. Only a fresh SCHEDULED occurrence is admitted.
+        if (input.Mode != "SCHEDULED")
+            return Error(409, "RESCHEDULE_NOT_ENABLED");
+        if (input.ReplacesTripInstanceId is not null)
+            return Error(400, "INVALID_REQUEST");
+        if (!TripScheduleRules.ValidId(input.VehicleId)
+            || input.PickupPointIds.Length is < 1 or > 20
+            || input.PickupPointIds.Any(id => !TripScheduleRules.ValidId(id))
+            || input.PickupPointIds.Distinct(StringComparer.Ordinal).Count() != input.PickupPointIds.Length
+            || input.PricePerSeat.Currency != "MXN")
+            return Error(400, "INVALID_REQUEST");
+
+        var binding = new CommandBinding(actor, environment.EnvironmentName, "CREATE_TRIP", publishedRouteId,
+            CandidateCommandFingerprint.Compute("CREATE_TRIP", publishedRouteId, body));
+        if (!CandidateKeyRules.ValidBinding(binding))
+            return Error(400, "INVALID_REQUEST");
+
+        DateTimeOffset departure;
+        var now = clock.GetUtcNow();
+        try
+        {
+            departure = TripScheduleRules.ResolveDeparture(input.ServiceDate, input.DepartureLocalTime,
+                TripScheduleRules.PilotZone);
+        }
+        catch (ArgumentException)
+        {
+            return Error(400, "TIME_INVALID");
+        }
+        if (departure <= now || departure > now.AddDays(TripScheduleRules.HorizonDays))
+            return Error(400, "TIME_INVALID");
+
+        var intentId = DeriveIntentId(actor, environment.EnvironmentName, credential);
+        try
+        {
+            using var session = await database.Client.StartSessionAsync(cancellationToken: ct);
+            var receipt = await session.WithTransactionAsync(async (transaction, token) =>
+            {
+                // A repeated credential replays before vehicle, schedule or version state is
+                // revalidated, mirroring the publication receipt contract.
+                var replayed = await tripWrites.FindCreationReceiptInTransactionAsync(
+                    transaction, intentId, binding, now, token);
+                if (replayed is not null) return replayed;
+
+                var publication = await publications.FindOwnedEntityInTransactionAsync(
+                    transaction, actor, publishedRouteId, token)
+                    ?? throw new PublicationRuleException("NOT_FOUND", 404);
+                if (publication.Status != "PUBLISHED")
+                    throw new PublicationRuleException("NOT_FOUND", 404);
+
+                var user = await users.GetByIdAsync(actor, token);
+                if (user is null || user.Status != "active")
+                    throw new PublicationRuleException("UNAUTHENTICATED", 401);
+
+                var eligibility = await vehicles.ResolveAsync(actor, input.VehicleId, input.Capacity, token);
+                if (!eligibility.IsEligible || eligibility.Vehicle is not { } vehicle)
+                    throw new PublicationRuleException("VEHICLE_NOT_ELIGIBLE", 409);
+                if (!TripScheduleRules.ValidLimits(input.Capacity, 0, vehicle.EnabledPassengerSeats,
+                        input.PricePerSeat.AmountMinor, input.OperationalDurationMinutes, input.WaitMinutes))
+                    throw new PublicationRuleException("VEHICLE_NOT_ELIGIBLE", 409);
+
+                var day = DateOnly.ParseExact(input.ServiceDate, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+                    .DayOfWeek.ToString()[..3].ToUpperInvariant();
+                if (publication.Recurring && !publication.Days.Contains(day))
+                    throw new PublicationRuleException("TIME_INVALID", 400);
+
+                var pickups = publication.PickupPoints
+                    .Where(point => input.PickupPointIds.Contains(point.PickupPointId))
+                    .OrderBy(point => point.Order)
+                    .ToArray();
+                if (pickups.Length != input.PickupPointIds.Length)
+                    throw new PublicationRuleException("INVALID_REQUEST", 400);
+
+                await tripWrites.LockGuardsInTransactionAsync(transaction, actor, input.VehicleId, token);
+                var conflicts = await tripWrites.FindPotentialConflictsInTransactionAsync(
+                    transaction, actor, input.VehicleId, publishedRouteId, token);
+                var candidate = new FunctionalTripsController.TripRow(
+                    Guid.NewGuid().ToString("N"), publishedRouteId, actor, input.VehicleId, input.ServiceDate,
+                    input.DepartureLocalTime, departure, input.Capacity, input.OperationalDurationMinutes,
+                    input.WaitMinutes, input.PricePerSeat, publication.Origin, publication.Destination, pickups,
+                    new IsolatedTripVehicle(vehicle.VehicleId, vehicle.Make, vehicle.Model, vehicle.Color,
+                        vehicle.EnabledPassengerSeats), actor, user.DisplayName);
+                foreach (var row in conflicts)
+                {
+                    if (row.Publication == publishedRouteId && row.Departure == departure)
+                        throw new PublicationRuleException("DUPLICATE_TRIP_OCCURRENCE", 409);
+                    if (row.Status == "SCHEDULED" && TripScheduleRules.Incompatible(
+                            new TripWindow(row.Owner, row.VehicleId, row.Departure, row.Duration),
+                            new TripWindow(candidate.Owner, candidate.VehicleId, candidate.Departure,
+                                candidate.Duration)))
+                        throw new PublicationRuleException(
+                            row.Owner == actor ? "DRIVER_SCHEDULE_CONFLICT" : "VEHICLE_SCHEDULE_CONFLICT", 409);
+                }
+
+                return await tripWrites.RecordCreationInTransactionAsync(
+                    transaction, intentId, binding, candidate, now, token);
+            }, new TransactionOptions(readConcern: ReadConcern.Snapshot,
+                readPreference: ReadPreference.Primary, writeConcern: WriteConcern.WMajority), ct);
+
+            var stored = await tripWrites.FindOwnedTripAsync(actor, receipt.TripInstanceId, ct);
+            if (stored is null) return Error(503, "RESULT_UNKNOWN");
+            Response.Headers["Idempotency-Replayed"] = receipt.Replayed ? "true" : "false";
+            return new JsonResult(FunctionalTripsController.ProjectTrip(stored, actor, CandidateBookingReason.None))
+                { StatusCode = 201 };
+        }
+        catch (PublicationRuleException ex)
+        {
+            return Error(ex.Status, ex.Code);
+        }
+        catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return Error(409, "DUPLICATE_TRIP_OCCURRENCE");
+        }
+        catch (Exception ex) when (ex is MongoException or TimeoutException or InvalidOperationException
+            or JsonException)
         {
             return Error(503, "RESULT_UNKNOWN");
         }
