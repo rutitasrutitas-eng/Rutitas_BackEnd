@@ -7,15 +7,63 @@ namespace Rutitas.Api.Maps;
 public static class MapsRegistration
 {
     public static void Add(
-        IServiceCollection services)
+        IServiceCollection services,
+        IConfiguration configuration)
     {
-        services.AddSingleton<
-            IMapsProvider, MockMapsProvider>();
+        var provider = MapsProviders.Resolve(
+            configuration["Maps:Provider"]);
+
+        if (provider == MapsProviders.AzureMaps)
+        {
+            MapsRuntime.ReadAccountId(configuration);
+
+            services.AddHttpClient(
+                    AzureMapsProvider.ClientName)
+                .ConfigureHttpClient(client =>
+                    client.Timeout =
+                        Timeout.InfiniteTimeSpan)
+                .ConfigurePrimaryHttpMessageHandler(
+                    () => new SocketsHttpHandler
+                    {
+                        AllowAutoRedirect = false
+                    });
+
+            services.AddSingleton<IMapsProvider>(
+                sp =>
+                {
+                    var http =
+                        sp.GetRequiredService<
+                                IHttpClientFactory>()
+                            .CreateClient(
+                                AzureMapsProvider.ClientName);
+
+                    return new AzureMapsProvider(
+                        http,
+                        _ => ValueTask.FromResult(
+                            AccessToken(configuration)),
+                        MapsRuntime.ReadAccountId(
+                            configuration),
+                        sp.GetRequiredService<
+                            TimeProvider>());
+                });
+        }
+        else
+        {
+            services.AddSingleton<
+                IMapsProvider, MockMapsProvider>();
+        }
 
         services.AddSingleton<MapsRuntime>();
 
         MapsPrivacyLoggerFactory.Add(services);
     }
+
+    private static string AccessToken(
+        IConfiguration configuration) =>
+        configuration["Maps:Azure:AccessToken"] ??
+        Environment.GetEnvironmentVariable(
+            "AZURE_MAPS_ACCESS_TOKEN") ??
+        string.Empty;
 
     public static void Use(
         WebApplication app)

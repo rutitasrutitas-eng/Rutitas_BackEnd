@@ -419,7 +419,7 @@ builder.Services.AddSingleton<
 builder.Services.AddScoped<
     Rutitas.Api.Services.AccountDeletionAdmissionFilter>();
 
-Rutitas.Api.Maps.MapsRegistration.Add(builder.Services);
+Rutitas.Api.Maps.MapsRegistration.Add(builder.Services, builder.Configuration);
 
 builder.Services.AddSingleton<
     Rutitas.Api.Services.ContentSafetyRuntime>(sp =>

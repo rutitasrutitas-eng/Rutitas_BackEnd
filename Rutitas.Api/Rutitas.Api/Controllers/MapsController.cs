@@ -53,9 +53,13 @@ public sealed class MapsController : ControllerBase
                     cancellationToken);
 
             MapsOutputValidator.ValidateSearch(
-                result, query);
+                result, query, _runtime.Provider);
 
-            return Ok(new { provider = "mock", items = result });
+            return Ok(new
+            {
+                provider = _runtime.Provider,
+                items = result
+            });
         });
 
     [HttpGet("geocode")]
@@ -89,7 +93,8 @@ public sealed class MapsController : ControllerBase
             if (result is null)
                 return Failure(404);
 
-            MapsOutputValidator.ValidatePlace(result);
+            MapsOutputValidator.ValidatePlace(
+                result, _runtime.Provider, requireProviderId: false);
 
             if (result.CountryCode != country)
                 throw new MapsProviderException();
@@ -122,7 +127,8 @@ public sealed class MapsController : ControllerBase
             if (result is null)
                 return Failure(404);
 
-            MapsOutputValidator.ValidatePlace(result);
+            MapsOutputValidator.ValidatePlace(
+                result, _runtime.Provider, requireProviderId: false);
 
             return Ok(result);
         });
@@ -151,7 +157,7 @@ public sealed class MapsController : ControllerBase
                 return Failure(404);
 
             MapsOutputValidator.ValidateDirections(
-                result, query);
+                result, query, _runtime.Provider);
 
             return Ok(result);
         });
