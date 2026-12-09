@@ -13,6 +13,8 @@ public class User
 
     public string? Phone { get; set; }
 
+    public StoredProfilePhoto? ProfilePhoto { get; set; }
+
     public string Role { get; set; } = "user";
 
     public string Status { get; set; } = "active";
