@@ -148,3 +148,14 @@ Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`, creada desde `featur
 - **No disponible en Azure:** la rama no se desplegó; las banderas siguen apagadas. **No acreditado desde Android:** no hay repositorio móvil aquí.
 - **Sigue bloqueado:** las cinco escrituras restantes, la emisión de claves de idempotencia (C08), el registro de vehículos y la reprogramación. Gate SDD-1 **NO APROBADO**.
 - Sin push, merge, despliegue ni cambios de infraestructura; `opencode.json` se preservó sin commit.
+
+## 10. Ampliación: escrituras restantes, C08 y Azure Maps
+
+Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`. Los apartados 1–9 describen SHA anteriores; este resume los incrementos vigentes.
+
+- **Escrituras recurrentes restantes (`de195a6`):** `PATCH /trips/{tripInstanceId}`, `POST /trips/{tripInstanceId}/cancel`, `POST /trips/{tripInstanceId}/bookings` y `POST /bookings/{bookingId}/cancel`, cada una con bandera propia por defecto `false`. Se aplican los límites ratificados, la cancelación restituye capacidad exactamente una vez y la reprogramación sigue devolviendo `409 RESCHEDULE_NOT_ENABLED`. Evidencia: 921/921 pruebas locales, TRX en `test-results/recurrentes-writes-de195a6/`.
+- **C08 (`f3162c3`):** `POST /api/v1/idempotency/keys` emite credenciales deterministas de 24 h, reemite sin renovar, detecta conflicto de intención y se verifica dentro de las siete escrituras; un resultado terminal se reproduce sin repetir la mutación. Evidencia: 940/940 pruebas locales, TRX en `test-results/recurrentes-c08-f3162c3/`. Las dos propuestas de recuperación/reconciliación siguen separadas y no ratificadas.
+- **Azure Maps (`b996213`):** se integró el adaptador de `a8780c4`; `Maps:Provider` elige `Mock` (solo Testing) o `AzureMaps`; la búsqueda devuelve el proveedor configurado y el validador conserva límites, privacidad y guardas. Las cuatro rutas se probaron con upstream controlado; **no** se llamó a Azure Maps real. Evidencia: 951/951 pruebas locales, TRX en `test-results/maps-azure-b996213/`.
+- **Conteos vigentes:** runtime normal **37** rutas; operaciones recurrentes de producto **14/14**; C08 implementado **1/3**; operaciones habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure con estas rutas **0**; llamadas reales a Azure Maps **0**.
+- **Pendientes:** ratificación del contrato, firma/rotación/revocación de credenciales, purga y búsqueda durable más allá de 7 días, AccountId/token Entra con RBAC y cuota, versiones upstream, licenciamiento/caché, validación remota con Ulises, URL HTTPS de Azure Testing y bundle ausente.
+- **Límites:** sin push, merge, despliegue, Azure real, proveedores reales ni cambios de infraestructura; `opencode.json` se preservó sin commit. Gate SDD-1 **NO APROBADO**.

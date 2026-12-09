@@ -244,3 +244,15 @@ Presupuesto adicional autorizado: 0 MXN.
 - Pendientes: firma/rotacion/custodia del secreto, revocacion (sin ruta en el contrato), purga y busqueda durable mas alla de 7 dias, y decision de exigir emision de servidor para toda clave. Hoy las claves no registradas siguen admitiendose para no romper el contrato candidato.
 - Se actualizaron `docs/trazabilidad-recurrentes-v03.md` y se crearon `docs/candidato-escrituras-recurrentes-de195a6.md` y `docs/candidato-c08-f3162c3.md`.
 - Sin push, sin merge, sin despliegue, sin Azure, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Adaptador Azure Maps integrado (2026-12-08, nuevo incremento)
+
+- Rama `feature/recurring-writes-vehicles`. Commit de codigo y pruebas: `b996213` (`feat(maps): integrate Azure Maps adapter behind configuration`). Se reutilizo `a8780c4` sin cambios de comportamiento.
+- `Maps:Provider` selecciona `Mock` (solo Testing) o `AzureMaps`; un valor desconocido falla al iniciar. `Maps:Enabled` sigue en `false` por defecto. Azure exige `Maps:Azure:AccountId` y toma el token de `Maps:Azure:AccessToken` o `AZURE_MAPS_ACCESS_TOKEN`; no se versiona ningun secreto.
+- La busqueda ya no devuelve `provider: "mock"` fijo: devuelve el proveedor configurado (`mock` o `azure-maps`) y el OpenAPI candidato declara ese campo con enum.
+- `MapsOutputValidator` conserva las reglas estrictas del mock y valida respuestas Azure: textos acotados, pais, coordenadas, ruta `LineString` de 2 a 100000 puntos con origen y destino exactos y proveedor esperado; una respuesta incoherente devuelve `502`.
+- Pruebas nuevas: `AzureMapsProviderTests` (5) y `MapsAzureHttpTests` (4) con upstream controlado; las 104 pruebas de Maps quedan verdes. No se llamo a `atlas.microsoft.com` ni se crearon recursos o secretos.
+- Evidencia local: Architecture 2/2, Contract 9/9, Unit 463/463, Security 26/26, Integration 451/451; total **951/951**, 0 fallidas, 0 omitidas. TRX en `test-results/maps-azure-b996213/`; SHA-256 y detalle en `docs/candidato-azure-maps-b996213.md`.
+- Inventario: runtime normal **37** rutas (Maps ya existia); operaciones recurrentes **14/14**; C08 **1/3**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure con estas rutas **0**; llamadas reales a Azure Maps **0**.
+- Pendientes: AccountId/token Entra autorizado, RBAC y cuota, versiones upstream definitivas, licenciamiento/atribucion/cache, proveedor cartografico Android y ratificacion del contrato MAPS-001.
+- Sin push, sin merge, sin despliegue, sin Azure real, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.

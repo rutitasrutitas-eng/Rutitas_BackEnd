@@ -1,10 +1,12 @@
 # MAPS-001 — Integración de servicios geoespaciales
 
-**Estado:** preparación documental / contrato candidato\
+**Estado:** preparación documental y adaptador integrado en candidato local (`b996213`); contrato sin ratificar, sin llamada real ni despliegue.\
 **Proyecto:** Rutitas Backend\
 **Stack objetivo:** ASP.NET Core 10, C#, MongoDB existente, Azure Maps Gen2\
 **Presupuesto adicional:** $0 MXN\
 **Autorización vigente:** especificación, planificación, evaluación técnica y pruebas locales simuladas.
+
+> **Actualización 08/12/2026:** el adaptador Azure se integró en la rama `feature/recurring-writes-vehicles` (`b996213`, origen `a8780c4`) y se probó sólo con upstream controlado. Las restricciones históricas de esta página describen la autorización original; no hubo llamada real, recursos Azure ni secretos. Evidencia en [`docs/candidato-azure-maps-b996213.md`](../../docs/candidato-azure-maps-b996213.md).
 
 ## Restricciones
 - No realizar llamadas reales a Azure Maps hasta que Infraestructura confirme identidad administrada, asignación RBAC efectiva, conectividad, cuotas y controles de consumo.
