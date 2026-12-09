@@ -32,9 +32,19 @@ internal static class ContentSafetyAzureRegistration
             || identityEndpoint.Fragment.Length != 0 || string.IsNullOrWhiteSpace(header))
             throw new InvalidOperationException("Container Apps managed identity is not configured.");
 
+        var clientId = configuration["ContentSafety:Azure:ClientId"];
+        var identityQuery = "api-version=2019-08-01&resource=https%3A%2F%2Fcognitiveservices.azure.com";
+        if (!string.IsNullOrWhiteSpace(clientId))
+        {
+            if (!Guid.TryParseExact(clientId, "D", out var identityId) || identityId == Guid.Empty)
+                throw new InvalidOperationException("Content Safety managed identity client ID must be a non-empty GUID.");
+
+            identityQuery += $"&client_id={identityId:D}";
+        }
+
         var identityUri = new UriBuilder(identityEndpoint)
         {
-            Query = "api-version=2019-08-01&resource=https%3A%2F%2Fcognitiveservices.azure.com"
+            Query = identityQuery
         }.Uri;
 
         return new AzureContentSafetyProvider(clients.CreateClient("ContentSafety.Azure"),
