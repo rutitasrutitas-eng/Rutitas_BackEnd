@@ -25,7 +25,8 @@ namespace Rutitas.Api.Controllers;
 public sealed class PublishedRoutesController(MongoPublicationQueries publications, RecurringTripQueries recurring,
     IMongoDatabase database, IPublicationAuthority authority, TimeProvider clock,
     IHostEnvironment environment, IConfiguration configuration, IUserRepository users,
-    IVehicleEligibilityAuthority vehicles, MongoRecurringTripWriteStore tripWrites)
+    IVehicleEligibilityAuthority vehicles, MongoRecurringTripWriteStore tripWrites,
+    MongoIdempotencyCredentialStore idempotency)
     : ControllerBase
 {
     private static readonly Regex IdempotencyKeyPattern = new(@"\A[A-Za-z0-9._~-]{32,2048}\z",
@@ -153,9 +154,19 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
             using var session = await database.Client.StartSessionAsync(cancellationToken: ct);
             var receipt = await session.WithTransactionAsync(async (transaction, token) =>
             {
-                // Recheck current authorization in the same unit as the write.
-                if (!await authority.CanWriteAsync(actor, prepared, token))
-                    throw new PublicationRuleException("FORBIDDEN", 403);
+                // Recheck current authorization in the same unit as the write, but let an
+                // already-terminal credential replay even after its admission window.
+                var replayed = await publications.FindCreationReceiptInTransactionAsync(
+                    transaction, intentId, binding, now, token);
+                if (replayed is null)
+                {
+                    var credentialHash = IdempotencyCredentialRules.Hash(credential);
+                    var issued = await idempotency.FindInTransactionAsync(
+                        transaction, credentialHash, token);
+                    MongoIdempotencyCredentialStore.Verify(issued, credentialHash, binding, now);
+                    if (!await authority.CanWriteAsync(actor, prepared, token))
+                        throw new PublicationRuleException("FORBIDDEN", 403);
+                }
                 return await publications.RecordCreationInTransactionAsync(
                     transaction, intentId, binding, prepared, now, token);
             }, new TransactionOptions(readConcern: ReadConcern.Snapshot,
@@ -241,6 +252,10 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
                 var replayed = await publications.FindUpdateReceiptInTransactionAsync(
                     transaction, intentId, binding, now, token);
                 if (replayed is not null) return replayed;
+                var credentialHash = IdempotencyCredentialRules.Hash(credential);
+                var issued = await idempotency.FindInTransactionAsync(
+                    transaction, credentialHash, token);
+                MongoIdempotencyCredentialStore.Verify(issued, credentialHash, binding, now);
                 var current = await publications.FindOwnedEntityInTransactionAsync(transaction, actor,
                     publishedRouteId, token) ?? throw new PublicationRuleException("NOT_FOUND", 404);
                 var (changed, _) = PublicationService.PrepareUpdate(actor, current, input);
@@ -349,6 +364,11 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
                 var replayed = await tripWrites.FindCreationReceiptInTransactionAsync(
                     transaction, intentId, binding, now, token);
                 if (replayed is not null) return replayed;
+
+                var credentialHash = IdempotencyCredentialRules.Hash(credential);
+                var issued = await idempotency.FindInTransactionAsync(
+                    transaction, credentialHash, token);
+                MongoIdempotencyCredentialStore.Verify(issued, credentialHash, binding, now);
 
                 var publication = await publications.FindOwnedEntityInTransactionAsync(
                     transaction, actor, publishedRouteId, token)

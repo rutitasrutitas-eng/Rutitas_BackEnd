@@ -121,6 +121,21 @@ public sealed class MongoPublicationQueries(IMongoDatabase database)
         return new PublicationCreationReceipt(publication.PublishedRouteId, false);
     }
 
+    // A repeated credential must replay before admission or authority is revalidated.
+    public async Task<PublicationCreationReceipt?> FindCreationReceiptInTransactionAsync(
+        IClientSessionHandle session, Guid intentId, CommandBinding binding, DateTimeOffset now,
+        CancellationToken ct)
+    {
+        if (!session.IsInTransaction || !ReferenceEquals(session.Client, database.Client))
+            throw new InvalidOperationException("A transaction on the publication database is required.");
+        if (intentId == Guid.Empty || !CandidateKeyRules.ValidBinding(binding) || binding.Operation != "CREATE_PUBLICATION")
+            throw new ArgumentException("Invalid publication creation binding.");
+        var receiptId = $"{binding.Account}:{binding.Environment}:{intentId:D}";
+        var receipt = await creationReceipts.Find(session, new BsonDocument("_id", receiptId))
+            .FirstOrDefaultAsync(ct);
+        return ReplayOrValidate(receipt, binding, now);
+    }
+
     // A repeated credential must replay before the stale expected version is revalidated.
     public async Task<PublicationCreationReceipt?> FindUpdateReceiptInTransactionAsync(IClientSessionHandle session,
         Guid intentId, CommandBinding binding, DateTimeOffset now, CancellationToken ct)

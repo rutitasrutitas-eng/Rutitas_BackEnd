@@ -34,6 +34,7 @@ namespace Rutitas.Api.Controllers;
 [Route("api/v1")]
 public sealed class RecurringWritesController(IMongoDatabase database,
     MongoPublicationQueries publications, MongoRecurringMutationStore store,
+    MongoIdempotencyCredentialStore idempotency,
     IVehicleEligibilityAuthority vehicles, IUserRepository users, TimeProvider clock,
     IHostEnvironment environment, IConfiguration configuration,
     ILogger<RecurringWritesController> logger) : ControllerBase
@@ -172,6 +173,7 @@ public sealed class RecurringWritesController(IMongoDatabase database,
         if (!CandidateKeyRules.ValidBinding(binding))
             return Error(400, "INVALID_REQUEST");
         var intentId = DeriveIntentId(actor, environment.EnvironmentName, credential);
+        var credentialHash = IdempotencyCredentialRules.Hash(credential);
         var now = clock.GetUtcNow();
         try
         {
@@ -181,6 +183,10 @@ public sealed class RecurringWritesController(IMongoDatabase database,
                 var replay = await store.FindReceiptInTransactionAsync(
                     transaction, intentId, binding, now, token);
                 if (replay is not null) return replay;
+
+                var issued = await idempotency.FindInTransactionAsync(
+                    transaction, credentialHash, token);
+                MongoIdempotencyCredentialStore.Verify(issued, credentialHash, binding, now);
 
                 MutationResult result;
                 try

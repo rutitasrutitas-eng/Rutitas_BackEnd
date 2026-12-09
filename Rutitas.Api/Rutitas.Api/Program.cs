@@ -45,6 +45,7 @@ builder.Services.AddSingleton<Rutitas.Application.Interfaces.IVehicleRegistry>(
     sp => sp.GetRequiredService<Rutitas.Infrastructure.Repositories.MongoVehicleEligibilityAuthority>());
 builder.Services.AddSingleton<Rutitas.Api.Services.MongoRecurringTripWriteStore>();
 builder.Services.AddSingleton<Rutitas.Api.Services.MongoRecurringMutationStore>();
+builder.Services.AddSingleton<Rutitas.Api.Services.MongoIdempotencyCredentialStore>();
 builder.Services.AddOpenApi();
 
 // ========================================
