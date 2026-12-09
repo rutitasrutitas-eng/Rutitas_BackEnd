@@ -3,7 +3,7 @@
 **Proyecto:** Rutitas Backend (este repositorio).
 **Fecha del informe:** 08/12/2026.
 **SHA evaluado (matriz original):** `fdab5f08f7a60946700f502f9945850cbc1880a0`.
-**Incrementos posteriores:** `70038f1` (viajes con autoridad de vehículo, sección 9) y `1fb8ac8` (registro y selector de vehículos, sección 10). La rama vigente es `feature/recurring-writes-vehicles`.
+**Incrementos posteriores:** `70038f1` (viajes con autoridad de vehículo, sección 9), `1fb8ac8` (registro y selector de vehículos, sección 10), `de195a6` (escrituras recurrentes restantes, sección 11) y `f3162c3` (emisión C08, sección 12). La rama vigente es `feature/recurring-writes-vehicles`.
 **Candidato de siete lecturas:** `dff12a4f7e30b7f000a74a01316f97d6a9c95551`, comparado contra la base desplegada `8b466256e7cee7400f6c83becab6566df1490cfd`; evidencia en [`docs/candidato-siete-lecturas-dff12a4.md`](candidato-siete-lecturas-dff12a4.md).
 **Rama:** `feature/recurring-writes-vehicles`, creada desde `feature/recurring-writes-product` (`bc6025f`) e independiente de `main`.
 **Contrato de referencia:** `specs/017-backend-recurring-bookings-contract/openapi-recurring-v03-candidate.yaml`, 14 operaciones, fecha 01/12/2026, commit documental `41ce2b8`, estado **candidato NO IMPLEMENTADO / Gate SDD-1 NO APROBADO**.
@@ -207,4 +207,28 @@ Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`. Commit de código y 
 - Conteos actualizados: endpoints del runtime normal **32**; operaciones recurrentes de producto **9/14**; operaciones recurrentes probadas en ruta de producto **9/14**; operaciones habilitadas por defecto **0**; operaciones ratificadas **0**; desplegadas en Azure **0**.
 - Evidencia local: Architecture 2/2, Contract 9/9, Unit 408/408, Security 26/26, Integration 441/441; total **886/886**, 0 fallidas, 0 omitidas. TRX en `test-results/vehiculos-1fb8ac8/`; SHA-256 y detalle en [`docs/candidato-vehiculos-1fb8ac8.md`](candidato-vehiculos-1fb8ac8.md). Contrato candidato en [`specs/018-vehiculos-conductor/`](../specs/018-vehiculos-conductor/spec.md).
 - El flujo documental de `005-conductores-documentos`, la elegibilidad del conductor y la retención de datos del vehículo siguen pendientes y no ratificados.
+- Sin push, merge, despliegue, Azure, proveedores reales ni cambios de infraestructura. `opencode.json` se preservó sin commit.
+
+## 11. Incremento posterior: escrituras recurrentes restantes (`de195a6`)
+
+Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`. Commit de código y pruebas `de195a6` (`feat(recurring): add edit, cancel, booking and booking-cancel writes`). Las secciones 9 y 10 describen `70038f1` y `1fb8ac8`; este apartado registra el incremento vigente.
+
+- Las cuatro escrituras restantes del contrato pasan de **solo laboratorio** a **producto guardado**, cada una con su bandera por defecto `false`: `PATCH /trips/{tripInstanceId}` (`Recurring:EnableTripEdit`), `POST /trips/{tripInstanceId}/cancel` (`Recurring:EnableTripCancel`), `POST /trips/{tripInstanceId}/bookings` (`Recurring:EnableBookingCreate`) y `POST /bookings/{bookingId}/cancel` (`Recurring:EnableBookingCancel`).
+- Se aplican los límites ratificados: capacidad 1..4 sin exceder asientos habilitados del vehículo, precio 0..10000 MXN, horizonte de 30 días, duración 5..240 min, espera 0..10 min y cierre de reservas 10 minutos antes de la salida.
+- La cancelación de viaje cierra la salida, cancela reservas activas y restituye capacidad exactamente una vez en la misma transacción. La cancelación de reserva restituye asientos y registra evento; ambas son idempotentes y conservan historial.
+- La reprogramación sigue fuera de alcance: `ACTIVATE`/`PREPARE`/`DISCARD` y `reasonCode=RESCHEDULE` responden `409 RESCHEDULE_NOT_ENABLED`. No se adoptó el comportamiento de laboratorio que cancela reservas al reprogramar.
+- Conteos actualizados: endpoints del runtime normal **36**; operaciones recurrentes de producto **13/14**; operaciones habilitadas por defecto **0**; operaciones ratificadas **0**; desplegadas en Azure **0**.
+- Evidencia local: Architecture 2/2, Contract 9/9, Unit 441/441, Security 26/26, Integration 443/443; total **921/921**, 0 fallidas, 0 omitidas. TRX en `test-results/recurrentes-writes-de195a6/`; SHA-256 y detalle en [`docs/candidato-escrituras-recurrentes-de195a6.md`](candidato-escrituras-recurrentes-de195a6.md).
+- Sin push, merge, despliegue, Azure, proveedores reales ni cambios de infraestructura. `opencode.json` se preservó sin commit.
+
+## 12. Incremento posterior: emisión de credenciales C08 (`f3162c3`)
+
+Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`. Commit de código y pruebas `f3162c3` (`feat(idempotency): issue and enforce server-side idempotency credentials`). Este apartado registra el incremento vigente.
+
+- `issueIdempotencyKeyCandidate` (`POST /idempotency/keys`) pasa de **solo laboratorio** a **producto guardado**, con JWT, rate limit y bandera `Recurring:EnableIdempotencyIssue` por defecto `false`.
+- La credencial es opaca y determinista (`rt1.<hmac-sha256>`), derivada con `Recurring:IdempotencyKeySecret` (mínimo 32 caracteres, nunca versionado); solo se persiste su digesto. Reemitir los mismos parámetros devuelve la misma credencial y admisión sin renovar; parámetros distintos devuelven `409 IDEMPOTENCY_INTENT_CONFLICT`.
+- Admisión de 24 horas. Pasada la admisión, un resultado terminal registrado se reproduce sin repetir la mutación; una mutación nueva devuelve `409 IDEMPOTENCY_ADMISSION_EXPIRED`. La reutilización cruzada de una credencial emitida devuelve `409 IDEMPOTENCY_KEY_REUSED` y se verifica dentro de la transacción de las siete escrituras.
+- Conteos actualizados: endpoints del runtime normal **37**; operaciones recurrentes de producto **14/14**; operaciones C08 implementadas **1/3** (las dos propuestas de recuperación/reconciliación siguen separadas y no ratificadas); operaciones habilitadas por defecto **0**; operaciones ratificadas **0**; desplegadas en Azure **0**.
+- Evidencia local: Architecture 2/2, Contract 9/9, Unit 458/458, Security 26/26, Integration 445/445; total **940/940**, 0 fallidas, 0 omitidas. TRX en `test-results/recurrentes-c08-f3162c3/`; SHA-256 y detalle en [`docs/candidato-c08-f3162c3.md`](candidato-c08-f3162c3.md).
+- Pendientes: firma/rotación/custodia del secreto, revocación (sin ruta en el contrato), purga y búsqueda durable más allá de 7 días, y si toda clave debe ser emitida por servidor. Hoy las claves no registradas siguen admitiéndose para no romper el contrato candidato.
 - Sin push, merge, despliegue, Azure, proveedores reales ni cambios de infraestructura. `opencode.json` se preservó sin commit.

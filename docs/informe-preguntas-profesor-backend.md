@@ -9,6 +9,8 @@
 
 > Este documento responde, punto por punto, las preguntas de Backend planteadas en la sesión. La matriz completa está en [`docs/trazabilidad-recurrentes-v03.md`](trazabilidad-recurrentes-v03.md) y la evidencia del lote de lecturas en [`docs/candidato-siete-lecturas-dff12a4.md`](candidato-siete-lecturas-dff12a4.md). No se reproduce aquí texto literal del profesor; se enumera la cobertura para no alterar ni atribuir palabras.
 
+> **Actualización posterior (08/12/2026):** el estado vigente es `f3162c3` (base de lectura `fdab5f0`). Los apartados 1–8 describen el SHA `fdab5f0`; después se sumaron los incrementos `70038f1`, `1fb8ac8`, `de195a6` y `f3162c3`. Conteo vigente: **14/14 operaciones recurrentes en el runtime normal de producto y probadas**, **37 endpoints** en el runtime normal, **1/3 de C08** (emisión; las dos propuestas de recuperación/reconciliación siguen separadas y no ratificadas), **0 habilitadas por defecto**, **0 ratificadas** y **0 desplegadas en Azure con estas rutas**. Evidencia en las secciones 9–12 de la matriz y en [`docs/candidato-escrituras-recurrentes-de195a6.md`](candidato-escrituras-recurrentes-de195a6.md) y [`docs/candidato-c08-f3162c3.md`](candidato-c08-f3162c3.md).
+
 ## 1. ¿Cuántas de las 14 operaciones recurrentes quedaron implementadas y acreditadas?
 
 **Respuesta corta:** 8/14 en la ruta de producto (con prueba de comportamiento) y 6/14 solo como laboratorio. **0/14 habilitadas por defecto y 0/14 ratificadas.**
