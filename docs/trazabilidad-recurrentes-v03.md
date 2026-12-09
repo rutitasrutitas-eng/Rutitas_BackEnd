@@ -232,3 +232,33 @@ Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`. Commit de código y 
 - Evidencia local: Architecture 2/2, Contract 9/9, Unit 458/458, Security 26/26, Integration 445/445; total **940/940**, 0 fallidas, 0 omitidas. TRX en `test-results/recurrentes-c08-f3162c3/`; SHA-256 y detalle en [`docs/candidato-c08-f3162c3.md`](candidato-c08-f3162c3.md).
 - Pendientes: firma/rotación/custodia del secreto, revocación (sin ruta en el contrato), purga y búsqueda durable más allá de 7 días, y si toda clave debe ser emitida por servidor. Hoy las claves no registradas siguen admitiéndose para no romper el contrato candidato.
 - Sin push, merge, despliegue, Azure, proveedores reales ni cambios de infraestructura. `opencode.json` se preservó sin commit.
+
+## 13. Matriz vigente: 14 operaciones, C08 y dos recuperaciones
+
+Fecha 08/12/2026. Código probado en `b996213` (incluye `70038f1`, `1fb8ac8`, `de195a6` y `f3162c3`). Contrato candidato `41ce2b8`; Gate SDD-1 **NO APROBADO**. Todas las banderas siguen en `false` por defecto.
+
+| # | Operación | Método y ruta (`/api/v1`) | Bandera | Implementación | Prueba | SHA del incremento |
+|---:|---|---|---|---|---|---|
+| 1 | `listPublishedRoutesCandidate` | `GET /published-routes` | `Recurring:EnableReads` | `PublishedRoutesController.List` | `PublishedRoutesRuntimeHttpTests` | `b996213` |
+| 2 | `createPublishedRouteCandidate` | `POST /published-routes` | `Recurring:EnableWrites` | `PublishedRoutesController.Create` | `PublicationCreationProductHttpTests` | `b996213` |
+| 3 | `listTripInstancesCandidate` | `GET /published-routes/{publishedRouteId}/trips` | `Recurring:EnableReads` | `PublishedRoutesController.Trips` | `PublishedRoutesRuntimeHttpTests` | `b996213` |
+| 4 | `createTripInstanceCandidate` | `POST /published-routes/{publishedRouteId}/trips` | `Recurring:EnableWrites` | `PublishedRoutesController.CreateTrip` | `RecurringWritesProductHttpTests` y `PublicationCreationProductHttpTests` | `de195a6` |
+| 5 | `getTripInstanceCandidate` | `GET /trips/{tripInstanceId}` | `Recurring:EnableReads` | `PublishedRoutesController.Trip` | `PublishedRoutesRuntimeHttpTests` | `b996213` |
+| 6 | `updateTripInstanceCandidate` | `PATCH /trips/{tripInstanceId}` | `Recurring:EnableTripEdit` | `RecurringWritesController.Edit` | `RecurringWritesProductHttpTests` | `de195a6` |
+| 7 | `createBookingCandidate` | `POST /trips/{tripInstanceId}/bookings` | `Recurring:EnableBookingCreate` | `RecurringWritesController.CreateBooking` | `RecurringWritesProductHttpTests` | `de195a6` |
+| 8 | `listDriverTripBookingsCandidate` | `GET /trips/{tripInstanceId}/bookings` | `Recurring:EnableReads` | `PublishedRoutesController.Bookings` | `PublishedRoutesRuntimeHttpTests` | `b996213` |
+| 9 | `listMyBookingsCandidate` | `GET /bookings/me` | `Recurring:EnableReads` | `PublishedRoutesController.MyBookings` | `PublishedRoutesRuntimeHttpTests` | `b996213` |
+| 10 | `cancelBookingCandidate` | `POST /bookings/{bookingId}/cancel` | `Recurring:EnableBookingCancel` | `RecurringWritesController.CancelBooking` | `RecurringWritesProductHttpTests` | `de195a6` |
+| 11 | `updatePublishedRouteCandidate` | `PATCH /published-routes/{publishedRouteId}` | `Recurring:EnableWrites` | `PublishedRoutesController.Update` | `PublicationCreationProductHttpTests` | `b996213` |
+| 12 | `getPublishedRouteCandidate` | `GET /published-routes/{publishedRouteId}` | `Recurring:EnableReads` | `PublishedRoutesController.Detail` | `PublishedRoutesRuntimeHttpTests` | `b996213` |
+| 13 | `cancelTripCandidate` | `POST /trips/{tripInstanceId}/cancel` | `Recurring:EnableTripCancel` | `RecurringWritesController.CancelTrip` | `RecurringWritesProductHttpTests` | `de195a6` |
+| 14 | `issueIdempotencyKeyCandidate` | `POST /idempotency/keys` | `Recurring:EnableIdempotencyIssue` | `IdempotencyController.Issue` | `IdempotencyKeysProductHttpTests` | `f3162c3` |
+
+**C08 fuera de las 14 operaciones** (propuestas separadas, no ratificadas, no implementadas en producto):
+
+| ID | Propuesta | Estado | Bloqueo |
+|---|---|---|---|
+| C08-R1 | Recuperar una credencial emitida o una respuesta perdida dentro de la admisión de 24 h, sin crear una intención nueva | Documento/laboratorio | Firma, custodia, rotación y contrato de recuperación sin ratificar |
+| C08-R2 | Reconciliar un reclamo `UNRESOLVED` o un commit ambiguo; nunca reemitir automáticamente | Documento/laboratorio | Autoridad real, revocación concurrente y recuperación durable sin ratificar |
+
+**Conteos:** runtime normal **37** rutas; 14/14 operaciones recurrentes en producto guardado y probadas; C08 **1/3** (emisión implementada; R1/R2 siguen propuestas); habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**. Evidencia de las cinco suites en `test-results/maps-azure-b996213/`: 951/951.
