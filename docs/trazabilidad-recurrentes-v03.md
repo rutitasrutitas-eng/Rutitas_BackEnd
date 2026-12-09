@@ -2,15 +2,18 @@
 
 **Proyecto:** Rutitas Backend (este repositorio).
 **Fecha del informe:** 08/12/2026.
-**SHA evaluado:** `fdab5f08f7a60946700f502f9945850cbc1880a0`.
+**SHA evaluado (matriz original):** `fdab5f08f7a60946700f502f9945850cbc1880a0`.
+**Incrementos posteriores:** `70038f1` (viajes con autoridad de vehículo, sección 9) y `1fb8ac8` (registro y selector de vehículos, sección 10). La rama vigente es `feature/recurring-writes-vehicles`.
 **Candidato de siete lecturas:** `dff12a4f7e30b7f000a74a01316f97d6a9c95551`, comparado contra la base desplegada `8b466256e7cee7400f6c83becab6566df1490cfd`; evidencia en [`docs/candidato-siete-lecturas-dff12a4.md`](candidato-siete-lecturas-dff12a4.md).
-**Rama:** `feature/recurring-writes-product`, creada desde `feature/backend-audit-endpoints` (`8b466256e7cee7400f6c83becab6566df1490cfd`) e independiente de `main`.
+**Rama:** `feature/recurring-writes-vehicles`, creada desde `feature/recurring-writes-product` (`bc6025f`) e independiente de `main`.
 **Contrato de referencia:** `specs/017-backend-recurring-bookings-contract/openapi-recurring-v03-candidate.yaml`, 14 operaciones, fecha 01/12/2026, commit documental `41ce2b8`, estado **candidato NO IMPLEMENTADO / Gate SDD-1 NO APROBADO**.
 **Estado de esta entrega:** implementación y pruebas locales; sin push, sin merge, sin despliegue, sin proveedores reales. No ratifica el contrato ni sustituye la aceptación humana.
 
 > El contrato v0.3 es un candidato. Este informe demuestra qué código existe y qué se probó localmente; **no** declara funcionalidad aprobada ni habilitada por defecto. El despliegue de la revisión base `8b46625` en Azure se registra como reporte humano de Uli, no como verificación de este repositorio ni como habilitación de los endpoints recurrentes.
 
 ## 1. Conteos separados (no mezclar)
+
+> Los conteos de esta sección corresponden a `fdab5f0`. Los incrementos posteriores actualizan los totales en las secciones 9 y 10; no se reescribe la evidencia histórica.
 
 | Categoría | Cantidad | Detalle |
 |---|---:|---|
@@ -189,3 +192,19 @@ Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`, creada desde `featur
 - Evidencia: Architecture 2/2, Contract 9/9, Unit 372/372, Security 26/26, Integration 439/439; total **848/848**, 0 fallidas, 0 omitidas. TRX en `test-results/recurring-writes-vehicles-70038f1/`; SHA-256 y detalle en [`docs/candidato-escrituras-vehiculos-70038f1.md`](candidato-escrituras-vehiculos-70038f1.md).
 - Las cinco escrituras restantes y la emisión de claves de idempotencia siguen bloqueadas por las decisiones de la sección 4 (C08, cancelación/restitución, reprogramación y registro de vehículos).
 - Sin push, merge, despliegue, Azure ni cambios de infraestructura. `opencode.json` se preservó sin commit.
+
+## 10. Incremento posterior: registro y selector de vehículos (`1fb8ac8`)
+
+Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`. Commit de código y pruebas `1fb8ac8` (`feat(vehicles): add driver registry, eligible selector and authorized accreditation`). La matriz de las secciones 1 a 8 describe `fdab5f0`; la sección 9 describe `70038f1`; este apartado registra el incremento vigente.
+
+- Se agregan **seis operaciones** al runtime normal, fuera del contrato recurrente de 14: `GET /vehicles/me`, `POST /vehicles`, `PATCH /vehicles/{vehicleId}`, `DELETE /vehicles/{vehicleId}`, `GET /admin/vehicles` y `PATCH /admin/vehicles/{vehicleId}/accreditation`.
+- El conductor registra solo `make`, `model`, `color` y `declaredPassengerSeats` (1..4). El propietario sale del JWT. `status` y `enabledPassengerSeats` solo los fija la acreditación administrativa; un cuerpo que los incluya devuelve `400 INVALID_REQUEST`.
+- En Testing, Ulises es el acreditador autorizado mediante una cuenta `admin` aprovisionada fuera del registro público. La autorización se valida contra el claim `role` y contra la cuenta persistida.
+- El selector `scope=eligible` devuelve únicamente vehículos propios `verified` con la proyección `vehicleId`, `make`, `model`, `color`, `enabledPassengerSeats`; la lista vacía es válida.
+- La revocación es inmediata e idempotente: `scope=eligible` queda vacío y una nueva creación de viaje devuelve `409 VEHICLE_NOT_ELIGIBLE`.
+- Edición y acreditación usan `expectedVersion`; una versión obsoleta devuelve `409 VERSION_CONFLICT`. Un vehículo ajeno responde `404 NOT_FOUND`.
+- Banderas nuevas e independientes, por defecto `false`: `Vehicles:EnableReads`, `Vehicles:EnableWrites`, `Vehicles:EnableAccreditation`. Con la bandera apagada la ruta responde `404 NOT_FOUND`; sin JWT, `401`.
+- Conteos actualizados: endpoints del runtime normal **32**; operaciones recurrentes de producto **9/14**; operaciones recurrentes probadas en ruta de producto **9/14**; operaciones habilitadas por defecto **0**; operaciones ratificadas **0**; desplegadas en Azure **0**.
+- Evidencia local: Architecture 2/2, Contract 9/9, Unit 408/408, Security 26/26, Integration 441/441; total **886/886**, 0 fallidas, 0 omitidas. TRX en `test-results/vehiculos-1fb8ac8/`; SHA-256 y detalle en [`docs/candidato-vehiculos-1fb8ac8.md`](candidato-vehiculos-1fb8ac8.md). Contrato candidato en [`specs/018-vehiculos-conductor/`](../specs/018-vehiculos-conductor/spec.md).
+- El flujo documental de `005-conductores-documentos`, la elegibilidad del conductor y la retención de datos del vehículo siguen pendientes y no ratificados.
+- Sin push, merge, despliegue, Azure, proveedores reales ni cambios de infraestructura. `opencode.json` se preservó sin commit.

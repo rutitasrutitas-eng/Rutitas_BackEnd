@@ -206,3 +206,18 @@ Presupuesto adicional autorizado: 0 MXN.
 - Se actualizaron `docs/trazabilidad-recurrentes-v03.md`, `docs/informe-preguntas-profesor-backend.md` y se creó `docs/candidato-escrituras-vehiculos-70038f1.md`.
 - Bloqueos que persisten: las cinco escrituras restantes y la emisión de claves de idempotencia (C08), el registro/revisión de vehículos, la reprogramación, la URL HTTPS de Azure Testing, el bundle `Rutitas_6567172_AzureTesting.bundle` ausente y la validación remota autenticada con Ulises. Gate SDD-1 **NO APROBADO**.
 - Sin push, sin merge, sin despliegue, sin Azure, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Registro y selector de vehículos del conductor (2026-12-08, nuevo incremento)
+
+- Rama `feature/recurring-writes-vehicles`. Commit de código y pruebas: `1fb8ac8` (`feat(vehicles): add driver registry, eligible selector and authorized accreditation`).
+- Se agregaron seis operaciones al runtime normal: `GET /api/v1/vehicles/me` (`scope=eligible|all`), `POST /api/v1/vehicles`, `PATCH /api/v1/vehicles/{vehicleId}`, `DELETE /api/v1/vehicles/{vehicleId}`, `GET /api/v1/admin/vehicles` y `PATCH /api/v1/admin/vehicles/{vehicleId}/accreditation`.
+- El propietario se toma del claim `sub`. El conductor solo declara `make`, `model`, `color` y `declaredPassengerSeats` (1..4); `status` y `enabledPassengerSeats` solo los fija la acreditación administrativa. Un cuerpo con esos campos devuelve `400 INVALID_REQUEST`.
+- En Testing, Ulises es el acreditador autorizado con rol `admin`; el registro público nunca crea administradores. La autorización se valida contra el claim `role` y la cuenta persistida.
+- `scope=eligible` devuelve solo vehículos propios `verified` con `vehicleId`, `make`, `model`, `color`, `enabledPassengerSeats`; la lista vacía es válida. La revocación es idempotente e inmediata: el selector queda vacío y una nueva programación devuelve `409 VEHICLE_NOT_ELIGIBLE`.
+- Banderas nuevas, independientes y por defecto `false`: `Vehicles:EnableReads`, `Vehicles:EnableWrites`, `Vehicles:EnableAccreditation`. Con la bandera apagada la ruta responde `404`; sin JWT, `401`; la superficie administrativa exige rol `admin` (`403` en caso contrario).
+- Se agregaron `VehicleRegistryRules`/`VehicleEligibility` (dominio), `VehicleContracts` con parser estricto, `IVehicleRegistry`, el adaptador Mongo de lectura/escritura y las pruebas `VehicleRegistryRulesTests` (36) y `VehicleRegistryProductHttpTests` (2).
+- Evidencia local: compilación Release 0 advertencias/0 errores; Architecture 2/2, Contract 9/9, Unit 408/408, Security 26/26, Integration 441/441; total **886/886**, 0 fallidas, 0 omitidas. TRX en `test-results/vehiculos-1fb8ac8/`; SHA-256 en `docs/candidato-vehiculos-1fb8ac8.md`.
+- Inventario: runtime normal de 26 a **32** rutas; operaciones recurrentes de producto **9/14**; probadas en ruta de producto **9/14**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
+- Documentos: `specs/018-vehiculos-conductor/spec.md`, `specs/018-vehiculos-conductor/openapi-vehiculos-candidate.yaml`, `docs/candidato-vehiculos-1fb8ac8.md` y actualización de `docs/trazabilidad-recurrentes-v03.md`.
+- Persisten: flujo documental de `005-conductores-documentos`, elegibilidad del conductor, retención/eliminación de datos del vehículo, las cinco escrituras recurrentes restantes, C08, reprogramación, URL HTTPS de Azure Testing, bundle ausente y validación remota con Ulises. Gate SDD-1 **NO APROBADO**.
+- Sin push, sin merge, sin despliegue, sin Azure, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
