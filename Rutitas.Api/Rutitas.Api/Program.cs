@@ -434,7 +434,9 @@ builder.Services.AddSingleton<
         configuration.GetValue<bool>("ContentSafety:Enabled"),
         environment.EnvironmentName,
         configuration["ContentSafety:Provider"],
-        sp.GetRequiredService<TimeProvider>());
+        sp.GetRequiredService<TimeProvider>(),
+        enableText: configuration.GetValue<bool?>("ContentSafety:EnableText"),
+        enableImage: configuration.GetValue<bool?>("ContentSafety:EnableImage"));
 });
 
 Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);

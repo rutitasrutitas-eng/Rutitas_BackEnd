@@ -26,14 +26,16 @@ public sealed class ContentSafetyRuntime
 
     public ImageModerationService? ImageService { get; }
 
-    public bool Enabled => Service is not null;
+    public bool Enabled => Service is not null || ImageService is not null;
 
     public static ContentSafetyRuntime Create(
         bool enabled,
         string environmentName,
         string? provider,
         TimeProvider clock,
-        IContentSafetyProvider? syntheticProvider = null)
+        IContentSafetyProvider? syntheticProvider = null,
+        bool? enableText = null,
+        bool? enableImage = null)
     {
         ArgumentNullException.ThrowIfNull(clock);
 
@@ -47,7 +49,9 @@ public sealed class ContentSafetyRuntime
                 "Synthetic provider override is restricted to Testing.");
         }
 
-        if (!enabled)
+        var textEnabled = enableText ?? enabled;
+        var imageEnabled = enableImage ?? enabled;
+        if (!textEnabled && !imageEnabled)
         {
             return new ContentSafetyRuntime(null);
         }
@@ -83,19 +87,19 @@ public sealed class ContentSafetyRuntime
             new MockContentSafetyProvider(
                 ApprovedFixture.Value.Content);
 
-        var service = new ContentModerationService(
+        var service = textEnabled ? new ContentModerationService(
             providerInstance,
             new ModerationPolicy(),
             store,
             clock,
-            TimeSpan.FromSeconds(8));
+            TimeSpan.FromSeconds(8)) : null;
 
-        var imageService = new ImageModerationService(
+        var imageService = imageEnabled ? new ImageModerationService(
             validator,
             providerInstance,
             new ModerationPolicy(),
             store,
-            clock);
+            clock) : null;
 
         return new ContentSafetyRuntime(
             service,
