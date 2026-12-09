@@ -266,3 +266,11 @@ Presupuesto adicional autorizado: 0 MXN.
 - **PUSH/FCM:** no hay contrato, proveedor, credenciales ni codigo. Se documentaron cinco propuestas no implementadas (registro/revocacion de dispositivo, bandeja, marcado de lectura y preferencias) y cinco eventos candidatos.
 - Bloqueos exactos: autorizacion/credencial Azure Content Safety y dictamen nativo; decision de fuente definitiva y contrato de recomendaciones; decision de proveedor PUSH/FCM, consentimiento y retencion.
 - Sin push, merge, despliegue, recursos Azure, secretos nuevos ni cambios de infraestructura. `opencode.json` se preservo sin commit.
+
+## Cierre documental del incremento (2026-12-08)
+
+- Commits documentales: `ec7b1db` (Azure Maps), `0183b49` (proveedores restantes) y `c812acf` (matriz consolidada de 14 operaciones, C08 y dos recuperaciones). Codigo probado: `b996213`.
+- `docs/trazabilidad-recurrentes-v03.md` seccion 13 deja la matriz vigente con bandera, implementacion, prueba y SHA por operacion; las dos propuestas de recuperacion/reconciliacion C08 quedan fuera de las 14 y sin ratificar.
+- Estado global sin cambios: runtime normal **37** rutas; 14/14 operaciones recurrentes en producto guardado y probadas; C08 **1/3**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure con estas rutas **0**; proveedores reales acreditados **0**; llamadas reales a Azure Maps **0**.
+- Evidencia de las cinco suites en `test-results/maps-azure-b996213/`: Architecture 2, Contract 9, Unit 463, Security 26, Integration 451; total **951/951**, 0 fallidas, 0 omitidas. `test-results/` y `deliverables/` siguen sin versionar.
+- Gate SDD-1 **NO APROBADO**. `opencode.json` se preservo sin commit.
