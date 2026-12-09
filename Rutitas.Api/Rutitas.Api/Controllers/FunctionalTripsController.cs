@@ -146,7 +146,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
         return View(trip,actor);
     }
     private const long MaxVersion=9007199254740991L;
-    private static BsonDocument Encode(TripRow t)=>new(){{"_id",t.Id},{"owner",t.Owner},{"vehicleId",t.VehicleId},{"publication",t.Publication},{"departure",t.Departure.ToUnixTimeSeconds()},{"payload",JsonSerializer.Serialize(t,JsonOptions)}};
+    internal static BsonDocument Encode(TripRow t)=>new(){{"_id",t.Id},{"owner",t.Owner},{"vehicleId",t.VehicleId},{"publication",t.Publication},{"departure",t.Departure.ToUnixTimeSeconds()},{"payload",JsonSerializer.Serialize(t,JsonOptions)}};
     private async Task LockGuards(IClientSessionHandle session,string actor,IEnumerable<string> vehicles,CancellationToken ct)
     {
         foreach(var id in vehicles.Select(x=>"vehicle:"+x).Append("driver:"+actor).Distinct().OrderBy(x=>x,StringComparer.Ordinal))
@@ -315,7 +315,7 @@ public sealed class FunctionalTripsController(IMongoDatabase database, IsolatedC
         DateTime? CancelledAtUtc,AcceptedSnapshot AcceptedConditions);
     private IMongoCollection<BsonDocument> Bookings => database.GetCollection<BsonDocument>("functionalBookings").WithReadConcern(ReadConcern.Majority).WithReadPreference(ReadPreference.Primary).WithWriteConcern(WriteConcern.WMajority);
     private IMongoCollection<BsonDocument> BookingEvents => database.GetCollection<BsonDocument>("functionalBookingEvents").WithWriteConcern(WriteConcern.WMajority);
-    private static BsonDocument EncodeBooking(BookingRow b)=>new(){{"_id",b.Id},{"trip",b.Trip},{"passenger",b.Passenger},{"status",b.Status},{"payload",JsonSerializer.Serialize(b,JsonOptions)}};
+    internal static BsonDocument EncodeBooking(BookingRow b)=>new(){{"_id",b.Id},{"trip",b.Trip},{"passenger",b.Passenger},{"status",b.Status},{"payload",JsonSerializer.Serialize(b,JsonOptions)}};
     internal static BookingRow DecodeBooking(BsonDocument row)
     {
         var b=JsonSerializer.Deserialize<BookingRow>(row["payload"].AsString,JsonOptions)??throw new InvalidOperationException("Invalid booking.");

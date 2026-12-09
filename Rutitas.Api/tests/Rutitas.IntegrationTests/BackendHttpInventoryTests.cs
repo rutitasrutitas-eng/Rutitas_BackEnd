@@ -20,6 +20,8 @@ public sealed class BackendHttpInventoryTests
         "PATCH api/v1/published-routes/{publishedRouteId}", "GET api/v1/published-routes/{publishedRouteId}/trips", "GET api/v1/trips/{tripInstanceId}",
         "POST api/v1/published-routes/{publishedRouteId}/trips",
         "GET api/v1/trips/{tripInstanceId}/bookings", "GET api/v1/bookings/me",
+        "PATCH api/v1/trips/{tripInstanceId}", "POST api/v1/trips/{tripInstanceId}/cancel",
+        "POST api/v1/trips/{tripInstanceId}/bookings", "POST api/v1/bookings/{bookingId}/cancel",
         "GET api/v1/vehicles/me", "POST api/v1/vehicles", "PATCH api/v1/vehicles/{vehicleId}",
         "DELETE api/v1/vehicles/{vehicleId}", "GET api/v1/admin/vehicles",
         "PATCH api/v1/admin/vehicles/{vehicleId}/accreditation"

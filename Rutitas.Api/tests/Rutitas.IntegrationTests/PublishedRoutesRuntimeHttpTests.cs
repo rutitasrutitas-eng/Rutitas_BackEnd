@@ -79,11 +79,11 @@ public sealed class PublishedRoutesRuntimeHttpTests
         {
             Assert.Equal(HttpStatusCode.NotFound, disabledTripCreate.StatusCode);
         }
-        // The booking write routes are still only lab operations; the product runtime has
-        // no handler for them.
+        // Booking and trip-write routes are registered but their own flags stay closed, so
+        // they resolve to 404 and never reach a mutation.
         using (var bookingCreate = await client.PostAsJsonAsync("/api/v1/trips/trip/bookings", new { }))
         {
-            Assert.Equal(HttpStatusCode.MethodNotAllowed, bookingCreate.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, bookingCreate.StatusCode);
         }
         using var cancel = await client.PostAsJsonAsync("/api/v1/bookings/booking/cancel", new { });
         Assert.Equal(HttpStatusCode.NotFound, cancel.StatusCode);
