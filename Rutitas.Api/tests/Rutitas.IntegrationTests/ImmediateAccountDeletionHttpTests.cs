@@ -179,7 +179,20 @@ public sealed class ImmediateAccountDeletionHttpTests
 
             using var request = new HttpRequestMessage(HttpMethod.Delete, "/api/v1/users/me");
             request.Headers.Add("X-Confirm-Account-Deletion", "true");
-            using var result = await client.SendAsync(request);
+            using var duplicate = new HttpRequestMessage(HttpMethod.Delete, "/api/v1/users/me");
+            duplicate.Headers.Add("X-Confirm-Account-Deletion", "true");
+            var firstDelete = client.SendAsync(request);
+            var secondDelete = fixture == "passenger" ? client.SendAsync(duplicate) : null;
+            using var firstResult = await firstDelete;
+            using var secondResult = secondDelete is null ? null : await secondDelete;
+            var result = firstResult;
+            if (secondResult is not null)
+            {
+                Assert.Single(new[] { firstResult, secondResult }, response => response.StatusCode == HttpStatusCode.NoContent);
+                var rejected = firstResult.StatusCode == HttpStatusCode.NoContent ? secondResult : firstResult;
+                Assert.Contains(rejected.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Conflict });
+                result = ReferenceEquals(rejected, firstResult) ? secondResult : firstResult;
+            }
             Assert.True(result.Headers.CacheControl?.NoStore);
             var expected = fixture == "photo-reference" ? HttpStatusCode.Unauthorized
                 : blocked ? HttpStatusCode.Conflict : HttpStatusCode.NoContent;
@@ -225,6 +238,20 @@ public sealed class ImmediateAccountDeletionHttpTests
                 client.DefaultRequestHeaders.Authorization = null;
                 using var retryLogin = await client.PostAsJsonAsync("/api/v1/auth/login", loginCredentials);
                 Assert.Equal(HttpStatusCode.Unauthorized, retryLogin.StatusCode);
+
+                if (fixture == "none")
+                {
+                    using var newRegistration = await client.PostAsJsonAsync("/api/v1/auth/register", credentials);
+                    Assert.Equal(HttpStatusCode.Created, newRegistration.StatusCode);
+                    using var newLogin = await client.PostAsJsonAsync("/api/v1/auth/login", loginCredentials);
+                    Assert.Equal(HttpStatusCode.OK, newLogin.StatusCode);
+                    using var newLoginBody = JsonDocument.Parse(await newLogin.Content.ReadAsStringAsync());
+                    Assert.NotEqual(userId, newLoginBody.RootElement.GetProperty("user").GetProperty("id").GetString());
+                    client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+                        "Bearer", loginBody.RootElement.GetProperty("accessToken").GetString());
+                    using var oldSession = await client.GetAsync("/api/v1/users/me");
+                    Assert.Equal(HttpStatusCode.Unauthorized, oldSession.StatusCode);
+                }
             }
         }
         finally
