@@ -22,13 +22,31 @@ public sealed class IdempotencyRecoveryService(MongoIdempotencyCredentialStore c
 
         var (request, credential) = Reproduce(document!, account, environment, secret);
         if (request is null) return Unavailable();
-        if (!document!.Contains("issuedAtUtc") || !document.Contains("admissionExpiresAtUtc"))
-            return Unavailable();
+        var admissionError = CheckAdmission(document!, clock.GetUtcNow(), out var issued, out var expires);
+        if (admissionError is not null)
+            return new IdempotencyRecoveryOutcome(409, admissionError, null);
 
         return new IdempotencyRecoveryOutcome(200, null, new IdempotencyIssueResult(request.IntentId,
-            credential!,
-            document["issuedAtUtc"].AsBsonDateTime.ToUniversalTime(),
-            document["admissionExpiresAtUtc"].AsBsonDateTime.ToUniversalTime()));
+            credential!, issued, expires));
+    }
+
+    internal static string? CheckAdmission(BsonDocument document, DateTimeOffset now,
+        out DateTime issued, out DateTime expires)
+    {
+        issued = default;
+        expires = default;
+        if (!document.TryGetValue("issuedAtUtc", out var issuedValue)
+            || issuedValue is not BsonDateTime { IsValidDateTime: true } issuedAt
+            || !document.TryGetValue("admissionExpiresAtUtc", out var expiresValue)
+            || expiresValue is not BsonDateTime { IsValidDateTime: true } expiresAt)
+            return "IDEMPOTENCY_CREDENTIAL_UNAVAILABLE";
+
+        issued = issuedAt.ToUniversalTime();
+        expires = expiresAt.ToUniversalTime();
+        if (issued > now.UtcDateTime || expires <= issued)
+            return "IDEMPOTENCY_CREDENTIAL_UNAVAILABLE";
+
+        return now.UtcDateTime >= expires ? "IDEMPOTENCY_ADMISSION_EXPIRED" : null;
     }
 
     internal async Task<IdempotencyRecoveryOutcome> RecoverResultAsync(string account,
@@ -104,7 +122,7 @@ public sealed class IdempotencyRecoveryService(MongoIdempotencyCredentialStore c
                 ? (request, credential)
                 : (null, null);
         }
-        catch (Exception ex) when (ex is ArgumentException or FormatException
+        catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidCastException
             or InvalidOperationException or KeyNotFoundException)
         {
             return (null, null);

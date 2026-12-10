@@ -79,9 +79,7 @@ public sealed class IdempotencyController(MongoIdempotencyCredentialStore store,
             var existing = await store.FindByIntentAsync(account, environment.EnvironmentName,
                 input.IntentId, ct);
             if (existing is not null)
-                return existing["_id"].AsString == hash
-                    ? Ok(Result(input.IntentId, credential, existing))
-                    : Error(409, "IDEMPOTENCY_INTENT_CONFLICT");
+                return ReplayIssue(input.IntentId, credential, existing);
 
             var document = new BsonDocument
             {
@@ -103,9 +101,9 @@ public sealed class IdempotencyController(MongoIdempotencyCredentialStore store,
             {
                 var raced = await store.FindByIntentAsync(account, environment.EnvironmentName,
                     input.IntentId, ct);
-                if (raced is null || raced["_id"].AsString != hash)
+                if (raced is null)
                     return Error(409, "IDEMPOTENCY_INTENT_CONFLICT");
-                return Ok(Result(input.IntentId, credential, raced));
+                return ReplayIssue(input.IntentId, credential, raced);
             }
             logger.LogInformation("Idempotency credential issued for intent {IntentId}", input.IntentId);
             return Ok(Result(input.IntentId, credential, document));
@@ -119,6 +117,20 @@ public sealed class IdempotencyController(MongoIdempotencyCredentialStore store,
             logger.LogWarning(ex, "Idempotency credential issuance failed");
             return Error(503, "TEMPORARILY_UNAVAILABLE");
         }
+    }
+
+    private IActionResult ReplayIssue(Guid intentId, string credential, BsonDocument document)
+    {
+        if (!document.TryGetValue("_id", out var digest) || !digest.IsString)
+            return Error(409, "IDEMPOTENCY_CREDENTIAL_UNAVAILABLE");
+        if (!IdempotencyCredentialRules.DigestMatches(credential, digest.AsString))
+            return Error(409, "IDEMPOTENCY_INTENT_CONFLICT");
+
+        var admissionError = IdempotencyRecoveryService.CheckAdmission(document, clock.GetUtcNow(),
+            out _, out _);
+        return admissionError is null
+            ? Ok(Result(intentId, credential, document))
+            : Error(409, admissionError);
     }
 
     private static object Result(Guid intentId, string credential, BsonDocument document) => new

@@ -150,6 +150,79 @@ public sealed class IdempotencyRecoveryProductHttpTests
     }
 
     [Fact]
+    public async Task ExpiredAdmissionBlocksCredentialRecoveryAndIssueReplayWithoutChangingStoredDates()
+    {
+        const string uri = "mongodb://127.0.0.1:27018/?directConnection=true&replicaSet=rs0";
+        Assert.Equal(uri, Environment.GetEnvironmentVariable("RUTITAS_DELETE001_TEST_MONGO"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+        var mongo = new MongoClient(uri + "&serverSelectionTimeoutMS=5000");
+        var name = $"rt_c08_v2_{Guid.NewGuid():N}";
+        var db = mongo.GetDatabase(name);
+        try
+        {
+            using var factory = new TestApiFactory();
+            using var configured = factory.WithWebHostBuilder(builder =>
+                builder.ConfigureAppConfiguration((_, configuration) =>
+                    configuration.AddInMemoryCollection(OpenFlags(name, uri))));
+            using var owner = configured.CreateClient();
+            await SignInAsync(owner);
+
+            var publication = PublicationBody();
+            var fingerprint = CandidateCommandFingerprint.Compute("CREATE_PUBLICATION", null,
+                Encoding.UTF8.GetBytes(publication));
+            var intent = Guid.NewGuid();
+            var body = JsonSerializer.Serialize(new { intentId = intent, operation = "CREATE_PUBLICATION", fingerprint });
+            const string issuePath = "/api/v1/idempotency/keys";
+            var recoveryPath = $"{issuePath}/{intent:D}";
+            using var issued = await PostJsonAsync(owner, issuePath, body, ct);
+            Assert.Equal(HttpStatusCode.OK, issued.StatusCode);
+            using var issueJson = JsonDocument.Parse(await issued.Content.ReadAsStringAsync(ct));
+            var credential = issueJson.RootElement.GetProperty("idempotencyKey").GetString()!;
+            using var created = await PostJsonAsync(owner, "/api/v1/published-routes", publication, ct, credential);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+            var credentials = db.GetCollection<BsonDocument>("recurringIdempotencyCredentials");
+            var filter = new BsonDocument("intentId", intent.ToString("D"));
+            var expiry = new BsonDateTime(DateTime.UtcNow.AddMinutes(-1));
+            var issuance = new BsonDateTime(expiry.ToUniversalTime() - IdempotencyCredentialRules.Admission);
+            await credentials.UpdateOneAsync(filter,
+                Builders<BsonDocument>.Update.Set("issuedAtUtc", issuance).Set("admissionExpiresAtUtc", expiry),
+                cancellationToken: ct);
+            var before = await credentials.Find(filter).SingleAsync(ct);
+
+            using var recovered = await GetAsync(owner, recoveryPath, ct);
+            using var replayed = await PostJsonAsync(owner, issuePath, body, ct);
+            foreach (var response in new[] { recovered, replayed })
+            {
+                Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+                Assert.Equal("no-store", Header(response, "Cache-Control"));
+                var responseBody = await response.Content.ReadAsStringAsync(ct);
+                using var problem = JsonDocument.Parse(responseBody);
+                Assert.Equal("IDEMPOTENCY_ADMISSION_EXPIRED", problem.RootElement.GetProperty("code").GetString());
+                Assert.False(problem.RootElement.TryGetProperty("idempotencyKey", out _));
+                Assert.DoesNotContain(credential, responseBody);
+            }
+            Assert.Equal(before, await credentials.Find(filter).SingleAsync(ct));
+
+            using var result = await GetAsync(owner, $"/api/v1/idempotency/operations/{intent:D}", ct);
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            using var resultJson = JsonDocument.Parse(await result.Content.ReadAsStringAsync(ct));
+            Assert.Equal("COMPLETED", resultJson.RootElement.GetProperty("state").GetString());
+
+            await credentials.UpdateOneAsync(filter,
+                Builders<BsonDocument>.Update.Set("admissionExpiresAtUtc", "invalid-date"), cancellationToken: ct);
+            using var inconsistent = await GetAsync(owner, recoveryPath, ct);
+            Assert.Equal(HttpStatusCode.Conflict, inconsistent.StatusCode);
+            Assert.Equal("IDEMPOTENCY_CREDENTIAL_UNAVAILABLE", await CodeAsync(inconsistent));
+        }
+        finally
+        {
+            await mongo.DropDatabaseAsync(name, CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task RecoveryFailsClosedForUnresolvedAmbiguousTamperedAndAgedResults()
     {
         var uri = Environment.GetEnvironmentVariable("RUTITAS_DELETE001_TEST_MONGO");

@@ -803,7 +803,7 @@ paths:
       - Idempotency
       description: JWT vigente, rate limit, sin efectos de negocio. Deduplicar por entorno/cuenta/intentId y parámetros
         inmutables; misma credencial durante admisión cuando coinciden. No renovar automáticamente. Pasada la admisión,
-        usar la credencial ya persistida para recuperación autorizada; si se perdió antes del primer envío, reconciliar
+        devolver 409 IDEMPOTENCY_ADMISSION_EXPIRED sin credencial. Si se perdió antes del primer envío, reconciliar
         intención, no asumir no ejecución por ausencia. Tras purga no se garantiza reconocer indefinidamente intentId.
         No registrar credencial completa.
       requestBody:
@@ -847,14 +847,15 @@ paths:
       tags:
       - Idempotency
       description: >-
-        Propuesta no ratificada y deshabilitada por defecto (`Recurring:EnableIdempotencyKeyRecovery`).
+        DEC-C08-01 V2 ratificada funcionalmente. Habilitación pendiente (`Recurring:EnableIdempotencyKeyRecovery`).
         JWT vigente; sólo lectura. No crea intención, no reemite ni rota credencial, no repite la mutación, no amplía
         capacidad y no extiende admisión. Devuelve la misma credencial y la ventana original sólo si las entradas
-        persistidas reproducen el digest; informa la admisión ya vencida sin renovarla. Intención de otra cuenta o
+        persistidas reproducen el digest y la admisión sigue vigente. Si venció, devuelve 409
+        `IDEMPOTENCY_ADMISSION_EXPIRED` sin credencial. Intención de otra cuenta o
         inexistente: 404. Documento incoherente o secreto rotado: 409 `IDEMPOTENCY_CREDENTIAL_UNAVAILABLE`. Más de un
         documento para (cuenta, entorno, intentId): 409 `IDEMPOTENCY_INTENT_AMBIGUOUS`. La credencial nunca viaja en la
         URL ni se registra en logs.
-      x-status: PROPOSED_UNRATIFIED
+      x-status: RATIFIED_FUNCTIONAL_PENDING_VALIDATION
       x-default: disabled
       x-idempotency-recovery: KEY
       parameters:
@@ -897,15 +898,16 @@ paths:
       tags:
       - Idempotency
       description: >-
-        Propuesta no ratificada y deshabilitada por defecto (`Recurring:EnableIdempotencyResultQuery`).
+        DEC-C08-02 ratificada funcionalmente. Habilitación pendiente (`Recurring:EnableIdempotencyResultQuery`).
         JWT vigente; sólo lectura sobre los recibos terminales ya grabados por las escrituras. No repite la mutación, no
         modifica reservas ni capacidad y no reemite credenciales. `COMPLETED` indica resultado terminal 2xx grabado;
         `REJECTED`, un rechazo de negocio terminal 4xx grabado; `UNRESOLVED` significa que no existe recibo terminal y no
         prueba ejecución ni ausencia de ejecución. Sin recibo: 409 `IDEMPOTENCY_RESULT_UNRESOLVED`. Recibo fuera de la
-        ventana de siete días: 409 `IDEMPOTENCY_RESULT_UNAVAILABLE`. Documento incoherente o secreto rotado: 409
+        ventana de siete días: 409 `IDEMPOTENCY_RESULT_UNAVAILABLE`. La consulta sigue disponible tras vencer la
+        admisión mientras el recibo esté dentro de su ventana de recuperación. Documento incoherente o secreto rotado: 409
         `IDEMPOTENCY_CREDENTIAL_UNAVAILABLE`. Más de un documento para (cuenta, entorno, intentId): 409
         `IDEMPOTENCY_INTENT_AMBIGUOUS`. Intención de otra cuenta o inexistente: 404.
-      x-status: PROPOSED_UNRATIFIED
+      x-status: RATIFIED_FUNCTIONAL_PENDING_VALIDATION
       x-default: disabled
       x-idempotency-recovery: RESULT
       parameters:
@@ -1438,6 +1440,7 @@ components:
           - VEHICLE_SCHEDULE_CONFLICT
           - VEHICLE_NOT_ELIGIBLE
           - IDEMPOTENCY_KEY_EXPIRED
+          - IDEMPOTENCY_ADMISSION_EXPIRED
           - IDEMPOTENCY_RESULT_UNAVAILABLE
           - IDEMPOTENCY_RESULT_UNRESOLVED
           - IDEMPOTENCY_INTENT_AMBIGUOUS
@@ -1514,6 +1517,7 @@ components:
               - VEHICLE_SCHEDULE_CONFLICT
               - VEHICLE_NOT_ELIGIBLE
               - IDEMPOTENCY_KEY_EXPIRED
+              - IDEMPOTENCY_ADMISSION_EXPIRED
               - IDEMPOTENCY_RESULT_UNAVAILABLE
               - IDEMPOTENCY_RESULT_UNRESOLVED
               - IDEMPOTENCY_INTENT_AMBIGUOUS
