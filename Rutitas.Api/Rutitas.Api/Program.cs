@@ -423,6 +423,25 @@ builder.Services.AddRateLimiter(options =>
 // 7. CONSTRUIR APLICACION
 // ========================================
 
+var enableImmediateDeletion = builder.Configuration.GetValue<bool>(
+    Rutitas.Api.Services.ImmediateAccountDeletion.EnabledKey);
+if (enableImmediateDeletion)
+{
+    if (!builder.Environment.IsEnvironment("Testing") ||
+        builder.Configuration.GetValue<bool>("AccountDeletionWorker:Enabled") ||
+        !Rutitas.Api.Services.ImmediateAccountDeletion.IsIsolatedMongoConnection(
+            builder.Configuration["MongoDb:ConnectionString"]) ||
+        builder.Configuration["MongoDb:DatabaseName"]?.StartsWith(
+            Rutitas.Api.Services.ImmediateAccountDeletion.DatabasePrefix,
+            StringComparison.Ordinal) != true)
+    {
+        throw new InvalidOperationException(
+            "Immediate account deletion requires a dedicated Testing database and a disabled legacy worker.");
+    }
+
+    builder.Services.AddScoped<Rutitas.Api.Services.ImmediateAccountDeletion>();
+}
+
 Rutitas.Api.Services.AccountDeletionWorkerRegistration
     .AddAccountDeletionExecution(builder);
 
@@ -632,10 +651,21 @@ Rutitas.Api.Maps.MapsRegistration.Use(app);
 // Authorization can return 401 before the profile action executes.
 app.Use(async (context, next) =>
 {
-    if (HttpMethods.IsGet(context.Request.Method) &&
-        string.Equals(context.Request.Path.Value?.TrimEnd('/'), "/api/v1/users/me", StringComparison.OrdinalIgnoreCase))
+    var path = context.Request.Path.Value?.TrimEnd('/').ToLowerInvariant();
+    var method = context.Request.Method;
+    if (path == "/api/v1/users/me" &&
+        (HttpMethods.IsGet(method) || (enableImmediateDeletion && HttpMethods.IsDelete(method))))
     {
         context.Response.Headers.CacheControl = "no-store";
+    }
+
+    if (enableImmediateDeletion && !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method) &&
+        !(method == "POST" && path is "/api/v1/auth/register" or "/api/v1/auth/login" or "/api/v1/auth/logout") &&
+        !(path == "/api/v1/users/me" && method is "PATCH" or "DELETE"))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        return;
     }
 
     await next(context);

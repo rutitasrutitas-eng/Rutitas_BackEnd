@@ -1,0 +1,42 @@
+openapi: 3.0.3
+info:
+  title: Rutitas DELETE-001 inmediato
+  version: 0.5.0-candidate.account-only
+paths:
+  /api/v1/users/me:
+    delete:
+      operationId: deleteMyAccountImmediately
+      description: >
+        Primer incremento de Testing aislado para cuentas sin datos asociados.
+        Requiere confirmación explícita. La ausencia del usuario tras el borrado
+        invalida los JWT anteriores. Tras una respuesta incierta, HTTP 401 indica
+        que la sesión es inválida y no confirma por sí solo que hubo borrado.
+        Una base con datos de otros módulos se rechaza sin modificar la cuenta.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-Confirm-Account-Deletion
+          required: true
+          schema:
+            type: string
+            enum: ['true']
+      responses:
+        '204':
+          description: Cuenta borrada físicamente.
+        '400':
+          description: Falta confirmación explícita o su valor es inválido.
+        '401':
+          description: Sesión ausente, inválida o revocada.
+        '409':
+          description: Estado de cuenta incompatible o datos fuera del alcance de este incremento.
+        '429':
+          description: Límite de solicitudes.
+        '503':
+          description: Operación no disponible o resultado incierto. No confirma el borrado.
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

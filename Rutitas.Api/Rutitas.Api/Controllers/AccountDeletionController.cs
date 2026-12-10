@@ -17,15 +17,18 @@ public sealed class AccountDeletionController : ControllerBase
     private readonly IAccountDeletionRepository _deletions;
     private readonly ILogger<AccountDeletionController> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly ImmediateAccountDeletion? _immediateDeletion;
 
     public AccountDeletionController(
         IAccountDeletionRepository deletions,
         ILogger<AccountDeletionController> logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        ImmediateAccountDeletion? immediateDeletion = null)
     {
         _deletions = deletions;
         _logger = logger;
         _timeProvider = timeProvider;
+        _immediateDeletion = immediateDeletion;
     }
 
     // BACKEND-DELETE-001
@@ -60,10 +63,22 @@ public sealed class AccountDeletionController : ControllerBase
             });
         }
 
-        var requestedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
-
         try
         {
+            if (_immediateDeletion is not null)
+            {
+                if (!Request.Headers.TryGetValue("X-Confirm-Account-Deletion", out var confirmation) ||
+                    confirmation.Count != 1 || confirmation[0] != "true")
+                {
+                    return BadRequest(new ProblemDetails { Title = "Explicit account deletion confirmation required.", Status = 400 });
+                }
+
+                return await _immediateDeletion.TryDeleteAsync(userId, sessionVersion, cancellationToken)
+                    ? NoContent()
+                    : Conflict(new ProblemDetails { Title = "Account deletion cannot be completed in this environment.", Status = 409 });
+            }
+
+            var requestedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
             var result = await _deletions.ScheduleDeletionAsync(
                 userId,
                 sessionVersion,
@@ -105,10 +120,9 @@ public sealed class AccountDeletionController : ControllerBase
         {
             throw;
         }
-        catch (MongoException ex)
+        catch (MongoException)
         {
             _logger.LogError(
-                ex,
                 "Account deletion persistence failure.");
 
             return StatusCode(503, new ProblemDetails

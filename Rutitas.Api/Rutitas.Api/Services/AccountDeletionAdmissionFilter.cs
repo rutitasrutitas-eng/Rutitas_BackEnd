@@ -4,12 +4,13 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace Rutitas.Api.Services;
 
 public sealed class AccountDeletionAdmissionFilter(
-    IAccountDeletionAdmission admission) : IActionFilter
+    IAccountDeletionAdmission admission,
+    ImmediateAccountDeletion? immediateDeletion = null) : IActionFilter
 {
     public void OnActionExecuting(
         ActionExecutingContext context)
     {
-        if (admission.CanSchedule)
+        if (immediateDeletion is not null || admission.CanSchedule)
             return;
 
         context.HttpContext.Response.Headers.CacheControl =
