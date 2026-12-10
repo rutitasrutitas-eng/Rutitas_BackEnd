@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Rutitas.Api.Services;
@@ -20,6 +21,7 @@ public sealed class ImmediateAccountDeletionHttpTests
     [InlineData("passenger")]
     [InlineData("external")]
     [InlineData("other-passenger")]
+    [InlineData("photo-reference")]
     public async Task Delete_RequiresConfirmationAndOnlySucceedsAfterPhysicalDeletion(string fixture)
     {
         var connection = Environment.GetEnvironmentVariable("RUTITAS_DELETE001_TEST_MONGO");
@@ -48,6 +50,13 @@ public sealed class ImmediateAccountDeletionHttpTests
             {
                 BaseAddress = new Uri("https://localhost")
             });
+            using var oldRecovery = await client.PostAsync("/api/v1/auth/deletion/recovery", null);
+            using var oldStatus = await client.GetAsync("/api/v1/users/me/deletion");
+            using var oldCancellation = await client.PostAsync("/api/v1/users/me/deletion/cancel", null);
+            Assert.Equal(HttpStatusCode.Gone, oldRecovery.StatusCode);
+            Assert.Equal(HttpStatusCode.Gone, oldStatus.StatusCode);
+            Assert.Equal(HttpStatusCode.Gone, oldCancellation.StatusCode);
+
             var credentials = new
             {
                 email = $"delete-{Guid.NewGuid():N}@example.test",
@@ -96,7 +105,23 @@ public sealed class ImmediateAccountDeletionHttpTests
 
             if (fixture == "other-passenger")
             {
-                await bookings.InsertOneAsync(new BsonDocument { { "trip", "trip" }, { "passenger", "another-account" } });
+                await bookings.InsertManyAsync(
+                [
+                    new BsonDocument { { "_id", "other-booking" }, { "trip", "trip" }, { "passenger", "another-account" } },
+                    new BsonDocument { { "_id", "independent-booking" }, { "trip", "independent-trip" }, { "passenger", "another-account" } }
+                ]);
+                await database.GetCollection<BsonDocument>("recurringWriteReceipts").InsertManyAsync(
+                [
+                    new BsonDocument { { "_id", "another:testing:affected" }, { "resource", "other-booking" } },
+                    new BsonDocument { { "_id", "another:testing:independent" }, { "resource", "independent-booking" } }
+                ]);
+            }
+
+            if (fixture == "photo-reference")
+            {
+                await users.UpdateOneAsync(FilterDefinition<BsonDocument>.Empty,
+                    new BsonDocument("$set", new BsonDocument("ProfilePhoto",
+                        new BsonDocument("PhotoId", Guid.NewGuid().ToString("N")))));
             }
 
             if (fixture == "passenger")
@@ -143,20 +168,45 @@ public sealed class ImmediateAccountDeletionHttpTests
                 });
             }
 
-            var blocked = fixture is "external" or "other-passenger";
+            var blocked = fixture is "external" or "photo-reference";
+
+            var legacyJobs = database.GetCollection<Rutitas.Domain.Entities.AccountDeletionJob>("account_deletion_jobs");
+            await legacyJobs.InsertManyAsync(
+            [
+                new Rutitas.Domain.Entities.AccountDeletionJob { Id = "own-legacy", UserId = userId! },
+                new Rutitas.Domain.Entities.AccountDeletionJob { Id = "other-legacy", UserId = "another-account" }
+            ]);
 
             using var request = new HttpRequestMessage(HttpMethod.Delete, "/api/v1/users/me");
             request.Headers.Add("X-Confirm-Account-Deletion", "true");
             using var result = await client.SendAsync(request);
             Assert.True(result.Headers.CacheControl?.NoStore);
-            Assert.Equal(blocked ? HttpStatusCode.Conflict : HttpStatusCode.NoContent, result.StatusCode);
+            var expected = fixture == "photo-reference" ? HttpStatusCode.Unauthorized
+                : blocked ? HttpStatusCode.Conflict : HttpStatusCode.NoContent;
+            Assert.Equal(expected, result.StatusCode);
+            if (fixture == "photo-reference")
+            {
+                var service = factory.Services.GetRequiredService<ImmediateAccountDeletion>();
+                Assert.False(await service.TryDeleteAsync(userId!, 1, CancellationToken.None));
+            }
             Assert.Equal(blocked ? 1 : 0, await users.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+            Assert.Equal(blocked ? 2 : 1, await legacyJobs.CountDocumentsAsync(
+                FilterDefinition<Rutitas.Domain.Entities.AccountDeletionJob>.Empty));
 
             if (fixture is "owned" or "other-passenger")
             {
                 Assert.Equal(blocked ? 2 : 1, await publications.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
                 Assert.Equal(blocked ? 1 : 0, await vehicles.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
                 Assert.Equal(blocked ? 1 : 0, await trips.CountDocumentsAsync(FilterDefinition<BsonDocument>.Empty));
+            }
+
+            if (fixture == "other-passenger")
+            {
+                var independent = await bookings.Find(FilterDefinition<BsonDocument>.Empty).SingleAsync();
+                Assert.Equal("independent-booking", independent["_id"].AsString);
+                var remainingReceipt = await database.GetCollection<BsonDocument>("recurringWriteReceipts")
+                    .Find(FilterDefinition<BsonDocument>.Empty).SingleAsync();
+                Assert.Equal("independent-booking", remainingReceipt["resource"].AsString);
             }
 
             if (fixture == "passenger")

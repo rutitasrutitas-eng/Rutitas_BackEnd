@@ -664,6 +664,14 @@ app.Use(async (context, next) =>
         context.Response.Headers.CacheControl = "no-store";
     }
 
+    if (enableImmediateDeletion && path is (
+        "/api/v1/auth/deletion/recovery" or "/api/v1/users/me/deletion" or "/api/v1/users/me/deletion/cancel"))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.StatusCode = StatusCodes.Status410Gone;
+        return;
+    }
+
     if (enableImmediateDeletion && !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method) &&
         !(method == "POST" && path is "/api/v1/auth/register" or "/api/v1/auth/login" or "/api/v1/auth/logout") &&
         !(path == "/api/v1/users/me" && method is "PATCH" or "DELETE"))

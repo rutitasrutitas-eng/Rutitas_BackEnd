@@ -35,3 +35,24 @@ La custodia de documentos y Blob, la disposición de reservas de terceros,
 la conciliación de cuentas programadas y el comprobante de un borrado
 ante respuesta perdida siguen pendientes. El modo sigue siendo solo de
 Testing aislado y queda apagado por defecto.
+
+### DELETE-001 V2 — decisión de Coordinación, 10 de diciembre de 2026
+
+El candidato cierra las relaciones del MongoDB de Testing en una transacción:
+elimina las reservas de terceros asociadas a viajes del titular, sus eventos
+y comprobantes relacionados. Conserva las cuentas y reservas independientes.
+En viajes ajenos devuelve exactamente las plazas confirmadas del titular.
+Elimina jobs antiguos vinculados al titular si se borra su cuenta activa.
+Las rutas antiguas de recuperación, consulta y cancelación responden 410
+en el modo inmediato. Las cuentas que ya quedaron pendientes o en ejecución
+requieren una conciliación explícita, con verificación de identidad y sin
+reapertura automática.
+
+Las referencias a fotos o documentos en users bloquean el borrado previo a
+la confirmación. El lote de fotos feature/profile-photo-blob-mongo contiene
+la implementación privada y su cola histórica, pero esta no atribuye todos
+los objetos pendientes al titular. Para integrarla se requiere coordinar
+el inventario por cuenta, el bloqueo de subidas y la acreditación del
+borrado físico con Ulises. No hay un repositorio Backend de documentos de
+identidad en el candidato. Conservar este caso pendiente hasta cotejar qué
+archivos guarda Android y si algún proveedor conserva copias remotas.

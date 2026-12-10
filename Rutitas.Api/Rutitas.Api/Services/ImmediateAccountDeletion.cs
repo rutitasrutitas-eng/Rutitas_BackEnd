@@ -23,7 +23,7 @@ public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecur
     {
         "users", "revoked_tokens", "routes", "vehicles", "recurringPublications",
         "recurringTrips", "recurringBookings", "recurringBookingEvents",
-        "recurringTripGuards", "recurringIdempotencyCredentials"
+        "recurringTripGuards", "recurringIdempotencyCredentials", "account_deletion_jobs"
     };
 
     private const int MaxRelatedRows = 500;
@@ -66,8 +66,16 @@ public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecur
         {
             var userFilter = Builders<User>.Filter.Where(user => user.Id == userId &&
                 user.Status == "active" && user.SessionVersion == sessionVersion);
-            if (!await users.Find(transaction, userFilter).AnyAsync(token))
+            var rawUser = await Collection("users").Find(transaction,
+                    userFilter.Render(new RenderArgs<User>(users.DocumentSerializer, users.Settings.SerializerRegistry)))
+                .Project(Builders<BsonDocument>.Projection.Include("ProfilePhoto").Include("profilePhoto")
+                    .Include("Documents").Include("documents"))
+                .FirstOrDefaultAsync(token);
+            if (rawUser is null || rawUser.Elements.Any(element =>
+                    element.Name != "_id" && !element.Value.IsBsonNull &&
+                    (!element.Value.IsBsonArray || element.Value.AsBsonArray.Count != 0)))
             {
+                // File references must remain durable until deletion has been verified.
                 return false;
             }
 
@@ -91,38 +99,24 @@ public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecur
                 return false;
             }
 
-            // Third-party reservations on a driver's trip need a ratified disposition.
-            // Reject the whole deletion before touching data in that case.
-            if ((tripIds.Length > 0 && await bookings.Find(transaction,
-                    Filter.In("trip", tripIds) & Filter.Ne("passenger", userId)).AnyAsync(token)) ||
-                await trips.Find(transaction, Filter.Ne("owner", userId) &
+            // Never delete another driver's trip, even if malformed data refers to a related resource.
+            if (await trips.Find(transaction, Filter.Ne("owner", userId) &
                     (Filter.In("publication", publicationIds) | Filter.In("vehicleId", vehicleIds))).AnyAsync(token))
             {
                 return false;
             }
 
             var passengerBookings = passengerRows.Select(FunctionalTripsController.DecodeBooking).ToArray();
-            var bookingIds = passengerBookings.Select(booking => booking.Id).ToArray();
+            var removedBookings = ownBookings | Filter.In("trip", tripIds);
+            var bookingIds = await ReadIdsAsync(bookings, transaction, removedBookings, token);
+            if (bookingIds.Length > MaxRelatedRows)
+            {
+                return false;
+            }
             var ownedReceipt = Filter.Regex("_id", new BsonRegularExpression("^" + Regex.Escape(userId) + ":"));
             var removedResources = publicationIds.Concat(vehicleIds).Concat(tripIds).Concat(bookingIds).ToArray();
             var credentials = Collection("recurringIdempotencyCredentials");
             var referencesRemovedResource = Filter.In("resource", removedResources);
-            if (await credentials.Find(transaction,
-                    Filter.Ne("account", userId) & referencesRemovedResource).AnyAsync(token))
-            {
-                return false;
-            }
-
-            foreach (var name in ReceiptCollections)
-            {
-                if (await Collection(name).Find(transaction, Filter.Not(ownedReceipt) &
-                        (referencesRemovedResource | Filter.In("publicationId", publicationIds) |
-                         Filter.In("tripInstanceId", tripIds))).AnyAsync(token))
-                {
-                    return false;
-                }
-            }
-
             var seatChanges = new List<(FunctionalTripsController.TripRow Current, FunctionalTripsController.TripRow Updated)>();
             foreach (var group in passengerBookings.Where(booking =>
                          booking.Status == "CONFIRMED" && !tripIds.Contains(booking.Trip, StringComparer.Ordinal))
@@ -157,7 +151,7 @@ public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecur
 
             await Collection("recurringBookingEvents").DeleteManyAsync(transaction,
                 Filter.In("booking", bookingIds) | Filter.In("trip", tripIds), cancellationToken: token);
-            await bookings.DeleteManyAsync(transaction, ownBookings, cancellationToken: token);
+            await bookings.DeleteManyAsync(transaction, removedBookings, cancellationToken: token);
             await trips.DeleteManyAsync(transaction, ownedTrips, cancellationToken: token);
             await publications.DeleteManyAsync(transaction, ownedPublications, cancellationToken: token);
             await vehicles.DeleteManyAsync(transaction, ownedVehicles, cancellationToken: token);
@@ -165,11 +159,19 @@ public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecur
                 Filter.Eq("_id", "driver:" + userId) |
                 Filter.In("_id", vehicleIds.Select(id => "vehicle:" + id)), cancellationToken: token);
             await credentials.DeleteManyAsync(transaction,
-                Filter.Eq("account", userId), cancellationToken: token);
+                Filter.Eq("account", userId) | referencesRemovedResource, cancellationToken: token);
             foreach (var name in ReceiptCollections)
             {
-                await Collection(name).DeleteManyAsync(transaction, ownedReceipt, cancellationToken: token);
+                // A booking-created receipt can embed the removed trip in its result.
+                // Keep the receipt filter bounded to its authorized account or related resource IDs.
+                var referencesRelatedResource = referencesRemovedResource | Filter.In("publicationId", publicationIds) |
+                    Filter.In("tripInstanceId", tripIds);
+                await Collection(name).DeleteManyAsync(transaction, ownedReceipt | referencesRelatedResource,
+                    cancellationToken: token);
             }
+
+            await database.GetCollection<AccountDeletionJob>("account_deletion_jobs").DeleteManyAsync(
+                transaction, Builders<AccountDeletionJob>.Filter.Eq(job => job.UserId, userId), cancellationToken: token);
 
             return true;
         }, new TransactionOptions(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority), cancellationToken);
