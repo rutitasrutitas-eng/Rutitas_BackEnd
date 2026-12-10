@@ -140,6 +140,47 @@ jobs:
           echo 'present=true' >> "$GITHUB_OUTPUT"
           echo "project=${project#./}" >> "$GITHUB_OUTPUT"
 
+  push001-p1:
+    name: PUSH-001 - interoperabilidad criptográfica P1
+    if: github.event_name == 'pull_request' && github.head_ref == 'feature/backend-push001-simulated'
+    needs: sdd-and-security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Ejecutar P1 y guardar TRX
+        run: >-
+          dotnet test specs/push001-simulated/xunit/Rutitas.PushInteropTests.csproj
+          --configuration Release --results-directory test-results/push-p1
+          --logger "trx;LogFileName=push-p1.trx"
+      - name: Verificar que se ejecutaron todas las pruebas P1
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from xml.etree import ElementTree
+          trx = ElementTree.parse("test-results/push-p1/push-p1.trx")
+          counters = trx.find(".//{*}Counters")
+          total = int(counters.attrib["total"])
+          passed = int(counters.attrib["passed"])
+          if total == 0 or passed != total:
+              raise SystemExit(f"P1: {passed}/{total} aprobadas")
+          print(f"P1: {passed}/{total} aprobadas")
+          PY
+      - name: Conservar TRX de P1
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6bfb58ed0dc250532a479d7789f
+        with:
+          name: push001-p1-test-results
+          path: test-results/push-p1/push-p1.trx
+          if-no-files-found: error
+          retention-days: 14
+
+
   dotnet-build-test:
     name: .NET 10 - build, análisis, auditoría y cinco suites
     needs: [sdd-and-security, detect-project]
