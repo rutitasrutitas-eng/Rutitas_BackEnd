@@ -1,17 +1,17 @@
 openapi: 3.0.3
 info:
   title: Rutitas DELETE-001 inmediato
-  version: 0.5.0-candidate.account-only
+  version: 0.5.1-candidate.mongo
 paths:
   /api/v1/users/me:
     delete:
       operationId: deleteMyAccountImmediately
       description: >
-        Primer incremento de Testing aislado para cuentas sin datos asociados.
+        Candidato de Testing aislado para borrado transaccional en MongoDB.
         Requiere confirmación explícita. La ausencia del usuario tras el borrado
         invalida los JWT anteriores. Tras una respuesta incierta, HTTP 401 indica
         que la sesión es inválida y no confirma por sí solo que hubo borrado.
-        Una base con datos de otros módulos se rechaza sin modificar la cuenta.
+        Los datos fuera del alcance y las reservas de terceros sobre un viaje propio bloquean el borrado completo.
       security:
         - bearerAuth: []
       parameters:

@@ -1,16 +1,31 @@
+using System.Text.RegularExpressions;
 using MongoDB.Bson;
+using Rutitas.Api.Controllers;
 using MongoDB.Driver;
 using Rutitas.Domain.Entities;
 
 namespace Rutitas.Api.Services;
 
-public sealed class ImmediateAccountDeletion(IMongoDatabase database)
+public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecurringMutationStore recurring)
 {
     public const string EnabledKey = "AccountDeletion:EnableImmediateTesting";
     public const string DatabasePrefix = "rutitas_delete_immediate_test_";
 
-    private static readonly HashSet<string> AccountOnlyCollections =
-        new(StringComparer.Ordinal) { "users", "revoked_tokens", "routes" };
+    private static readonly string[] ReceiptCollections =
+    [
+        "recurringPublicationCreationReceipts", "recurringPublicationUpdateReceipts",
+        "recurringTripCreationReceipts", "recurringWriteReceipts"
+    ];
+
+    private static readonly HashSet<string> SupportedCollections = new(StringComparer.Ordinal)
+    {
+        "users", "revoked_tokens", "routes", "vehicles", "recurringPublications",
+        "recurringTrips", "recurringBookings", "recurringBookingEvents",
+        "recurringTripGuards", "recurringIdempotencyCredentials"
+    };
+
+    private const int MaxRelatedRows = 500;
+    private static readonly FilterDefinitionBuilder<BsonDocument> Filter = Builders<BsonDocument>.Filter;
 
     public static bool IsIsolatedMongoConnection(string? connectionString) =>
         Uri.TryCreate(connectionString, UriKind.Absolute, out var uri) &&
@@ -32,7 +47,7 @@ public sealed class ImmediateAccountDeletion(IMongoDatabase database)
         using var collections = await database.ListCollectionNamesAsync(cancellationToken: cancellationToken);
         foreach (var name in await collections.ToListAsync(cancellationToken))
         {
-            if (!AccountOnlyCollections.Contains(name) &&
+            if (!SupportedCollections.Contains(name) && !ReceiptCollections.Contains(name, StringComparer.Ordinal) &&
                 await database.GetCollection<BsonDocument>(name)
                     .WithReadPreference(ReadPreference.Primary)
                     .WithReadConcern(ReadConcern.Majority)
@@ -43,14 +58,129 @@ public sealed class ImmediateAccountDeletion(IMongoDatabase database)
             }
         }
 
-        // The isolated host allows no writes to dependent collections.
-        // Deleting the user also invalidates all sessions at the JWT validation boundary.
-        var users = database.GetCollection<User>("users")
-            .WithWriteConcern(WriteConcern.WMajority);
-        var result = await users.DeleteOneAsync(
-            user => user.Id == userId && user.Status == "active" &&
-                user.SessionVersion == sessionVersion,
-            cancellationToken);
-        return result.DeletedCount == 1;
+        var users = database.GetCollection<User>("users");
+        using var session = await database.Client.StartSessionAsync(cancellationToken: cancellationToken);
+        return await session.WithTransactionAsync(async (transaction, token) =>
+        {
+            var userFilter = Builders<User>.Filter.Where(user => user.Id == userId &&
+                user.Status == "active" && user.SessionVersion == sessionVersion);
+            if (!await users.Find(transaction, userFilter).AnyAsync(token))
+            {
+                return false;
+            }
+
+            var publications = Collection("recurringPublications");
+            var vehicles = Collection("vehicles");
+            var trips = Collection("recurringTrips");
+            var bookings = Collection("recurringBookings");
+            var ownedPublications = Filter.Eq("ownerId", userId);
+            var ownedVehicles = Filter.Eq("ownerUserId", userId);
+            var ownedTrips = Filter.Eq("owner", userId);
+            var ownBookings = Filter.Eq("passenger", userId);
+
+            var publicationIds = await ReadIdsAsync(publications, transaction, ownedPublications, token);
+            var vehicleIds = await ReadIdsAsync(vehicles, transaction, ownedVehicles, token);
+            var tripIds = await ReadIdsAsync(trips, transaction, ownedTrips, token);
+            var passengerRows = await bookings.Find(transaction, ownBookings)
+                .Limit(MaxRelatedRows + 1).ToListAsync(token);
+            if (publicationIds.Length > MaxRelatedRows || vehicleIds.Length > MaxRelatedRows ||
+                tripIds.Length > MaxRelatedRows || passengerRows.Count > MaxRelatedRows)
+            {
+                return false;
+            }
+
+            // Third-party reservations on a driver's trip need a ratified disposition.
+            // Reject the whole deletion before touching data in that case.
+            if ((tripIds.Length > 0 && await bookings.Find(transaction,
+                    Filter.In("trip", tripIds) & Filter.Ne("passenger", userId)).AnyAsync(token)) ||
+                await trips.Find(transaction, Filter.Ne("owner", userId) &
+                    (Filter.In("publication", publicationIds) | Filter.In("vehicleId", vehicleIds))).AnyAsync(token))
+            {
+                return false;
+            }
+
+            var passengerBookings = passengerRows.Select(FunctionalTripsController.DecodeBooking).ToArray();
+            var bookingIds = passengerBookings.Select(booking => booking.Id).ToArray();
+            var ownedReceipt = Filter.Regex("_id", new BsonRegularExpression("^" + Regex.Escape(userId) + ":"));
+            var removedResources = publicationIds.Concat(vehicleIds).Concat(tripIds).Concat(bookingIds).ToArray();
+            var credentials = Collection("recurringIdempotencyCredentials");
+            var referencesRemovedResource = Filter.In("resource", removedResources);
+            if (await credentials.Find(transaction,
+                    Filter.Ne("account", userId) & referencesRemovedResource).AnyAsync(token))
+            {
+                return false;
+            }
+
+            foreach (var name in ReceiptCollections)
+            {
+                if (await Collection(name).Find(transaction, Filter.Not(ownedReceipt) &
+                        (referencesRemovedResource | Filter.In("publicationId", publicationIds) |
+                         Filter.In("tripInstanceId", tripIds))).AnyAsync(token))
+                {
+                    return false;
+                }
+            }
+
+            var seatChanges = new List<(FunctionalTripsController.TripRow Current, FunctionalTripsController.TripRow Updated)>();
+            foreach (var group in passengerBookings.Where(booking =>
+                         booking.Status == "CONFIRMED" && !tripIds.Contains(booking.Trip, StringComparer.Ordinal))
+                         .GroupBy(booking => booking.Trip, StringComparer.Ordinal))
+            {
+                var row = await trips.Find(transaction, Filter.Eq("_id", group.Key)).FirstOrDefaultAsync(token);
+                if (row is null)
+                {
+                    return false;
+                }
+
+                var trip = FunctionalTripsController.Decode(row);
+                var seats = group.Sum(booking => booking.Seats);
+                if (trip.Occupied < seats || trip.Version == long.MaxValue)
+                {
+                    return false;
+                }
+
+                seatChanges.Add((trip, trip with { Occupied = trip.Occupied - seats, Version = trip.Version + 1 }));
+            }
+
+            var deleted = await users.DeleteOneAsync(transaction, userFilter, cancellationToken: token);
+            if (deleted.DeletedCount != 1)
+            {
+                return false;
+            }
+
+            foreach (var (current, updated) in seatChanges)
+            {
+                await recurring.ReplaceTripInTransactionAsync(transaction, current, updated, token);
+            }
+
+            await Collection("recurringBookingEvents").DeleteManyAsync(transaction,
+                Filter.In("booking", bookingIds) | Filter.In("trip", tripIds), cancellationToken: token);
+            await bookings.DeleteManyAsync(transaction, ownBookings, cancellationToken: token);
+            await trips.DeleteManyAsync(transaction, ownedTrips, cancellationToken: token);
+            await publications.DeleteManyAsync(transaction, ownedPublications, cancellationToken: token);
+            await vehicles.DeleteManyAsync(transaction, ownedVehicles, cancellationToken: token);
+            await Collection("recurringTripGuards").DeleteManyAsync(transaction,
+                Filter.Eq("_id", "driver:" + userId) |
+                Filter.In("_id", vehicleIds.Select(id => "vehicle:" + id)), cancellationToken: token);
+            await credentials.DeleteManyAsync(transaction,
+                Filter.Eq("account", userId), cancellationToken: token);
+            foreach (var name in ReceiptCollections)
+            {
+                await Collection(name).DeleteManyAsync(transaction, ownedReceipt, cancellationToken: token);
+            }
+
+            return true;
+        }, new TransactionOptions(ReadConcern.Snapshot, ReadPreference.Primary, WriteConcern.WMajority), cancellationToken);
+    }
+
+    private IMongoCollection<BsonDocument> Collection(string name) =>
+        database.GetCollection<BsonDocument>(name);
+
+    private static async Task<string[]> ReadIdsAsync(IMongoCollection<BsonDocument> collection,
+        IClientSessionHandle session, FilterDefinition<BsonDocument> filter, CancellationToken token)
+    {
+        var ids = await collection.Find(session, filter).Limit(MaxRelatedRows + 1)
+            .Project(Builders<BsonDocument>.Projection.Include("_id")).ToListAsync(token);
+        return ids.Select(document => document["_id"].AsString).ToArray();
     }
 }

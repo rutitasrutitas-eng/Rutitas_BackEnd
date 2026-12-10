@@ -20,3 +20,18 @@ sustitución. Android debe usar el contrato v05 solo contra ese laboratorio.
 Pendientes: reconciliar las cuentas previamente programadas, el borrado de
 relaciones con terceros y capacidad, el borrado de objetos y su verificación
 en Blob, la política de respaldos y la coordinación del contrato con Android.
+
+### Ampliación MongoDB del candidato v05
+
+El borrado transaccional cubre cuentas activas, publicaciones, viajes y
+vehículos propios, y reservas propias. Libera las plazas de reservas
+confirmadas en viajes ajenos con el CAS existente. Elimina eventos,
+guardas y credenciales de recurrencia que estén vinculados al alcance
+borrado. Una reserva de un tercero sobre un viaje propio, referencias
+remotas ambiguas o colecciones no cubiertas con datos bloquean la
+operación completa. Los datos de otros titulares se conservan.
+
+La custodia de documentos y Blob, la disposición de reservas de terceros,
+la conciliación de cuentas programadas y el comprobante de un borrado
+ante respuesta perdida siguen pendientes. El modo sigue siendo solo de
+Testing aislado y queda apagado por defecto.
