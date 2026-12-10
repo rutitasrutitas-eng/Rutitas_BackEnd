@@ -237,6 +237,8 @@ Fecha 08/12/2026. Rama `feature/recurring-writes-vehicles`. Commit de código y 
 
 Fecha 08/12/2026. Código probado en `b996213` (incluye `70038f1`, `1fb8ac8`, `de195a6` y `f3162c3`). Contrato candidato `41ce2b8`; Gate SDD-1 **NO APROBADO**. Todas las banderas siguen en `false` por defecto.
 
+**Actualización 09/12/2026:** C08-R1/R2 implementadas en `e01c92f`; véase §14.
+
 | # | Operación | Método y ruta (`/api/v1`) | Bandera | Implementación | Prueba | SHA del incremento |
 |---:|---|---|---|---|---|---|
 | 1 | `listPublishedRoutesCandidate` | `GET /published-routes` | `Recurring:EnableReads` | `PublishedRoutesController.List` | `PublishedRoutesRuntimeHttpTests` | `b996213` |
@@ -258,7 +260,17 @@ Fecha 08/12/2026. Código probado en `b996213` (incluye `70038f1`, `1fb8ac8`, `d
 
 | ID | Propuesta | Estado | Bloqueo |
 |---|---|---|---|
-| C08-R1 | Recuperar una credencial emitida o una respuesta perdida dentro de la admisión de 24 h, sin crear una intención nueva | Documento/laboratorio | Firma, custodia, rotación y contrato de recuperación sin ratificar |
-| C08-R2 | Reconciliar un reclamo `UNRESOLVED` o un commit ambiguo; nunca reemitir automáticamente | Documento/laboratorio | Autoridad real, revocación concurrente y recuperación durable sin ratificar |
+| C08-R1 | Recuperar una credencial emitida o una respuesta perdida dentro de la admisión de 24 h, sin crear una intención nueva | Implementado (candidato, default-off) | Nombres de DTO/estado, custodia/rotación y contrato sin ratificar |
+| C08-R2 | Reconciliar un reclamo `UNRESOLVED` o un commit ambiguo; nunca reemitir automáticamente | Implementado (candidato, default-off) | Contrato, autoridad real, revocación concurrente e índice único sin ratificar |
 
-**Conteos:** runtime normal **37** rutas; 14/14 operaciones recurrentes en producto guardado y probadas; C08 **1/3** (emisión implementada; R1/R2 siguen propuestas); habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**. Evidencia de las cinco suites en `test-results/maps-azure-b996213/`: 951/951.
+**Conteos:** runtime normal **39** rutas; 14/14 operaciones recurrentes en producto guardado y probadas; C08 **3/3** (emisión, R1 y R2 implementadas como candidatas); habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**. Evidencia vigente de las cinco suites en `test-results/c08-recovery-e01c92f/`: **969/969**, 0 fallidas, 0 omitidas.
+
+## 14. Incremento C08-R1/R2 (`e01c92f`)
+
+Fecha 09/12/2026. Rama `feature/c08-recovery-impl`. Commit `e01c92f` (`feat(idempotency): add C08 credential recovery and durable result query`).
+
+- `GET /idempotency/keys/{intentId}` (R1) reproduce la credencial emitida y su admisión original; `GET /idempotency/operations/{intentId}` (R2) lee el recibo terminal durable. Ambas son de solo lectura, JWT, rate limit `idempotency-recovery` (30/min por `sub`) y banderas independientes por defecto `false`.
+- R2 no repite la mutación ni reemite: devuelve `COMPLETED`/`REJECTED` dentro de 7 días o falla cerrada con `IDEMPOTENCY_RESULT_UNRESOLVED`, `IDEMPOTENCY_INTENT_AMBIGUOUS`, `IDEMPOTENCY_CREDENTIAL_UNAVAILABLE` o `IDEMPOTENCY_RESULT_UNAVAILABLE`.
+- Evidencia: Architecture 2/2, Contract 9/9, Unit 478/478, Security 26/26, Integration 454/454; total **969/969**, 0 fallidas, 0 omitidas. TRX en `test-results/c08-recovery-e01c92f/`; SHA-256 y comandos en [`docs/candidato-c08-recuperacion-e01c92f.md`](candidato-c08-recuperacion-e01c92f.md).
+- El contrato v0.3 declara ambas rutas como `PROPOSED_UNRATIFIED` y `x-default: disabled`. Gate SDD-1 sigue **NO APROBADO**; decisiones abiertas: nombres de DTO/estado, índice único `(account, environment, intentId)`, retención/purga y rotación/custodia del secreto.
+- Sin push, merge, despliegue, Azure ni proveedores reales. `opencode.json` se preservó sin commit.

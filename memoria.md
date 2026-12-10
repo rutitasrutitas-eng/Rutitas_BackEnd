@@ -274,3 +274,14 @@ Presupuesto adicional autorizado: 0 MXN.
 - Estado global sin cambios: runtime normal **37** rutas; 14/14 operaciones recurrentes en producto guardado y probadas; C08 **1/3**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure con estas rutas **0**; proveedores reales acreditados **0**; llamadas reales a Azure Maps **0**.
 - Evidencia de las cinco suites en `test-results/maps-azure-b996213/`: Architecture 2, Contract 9, Unit 463, Security 26, Integration 451; total **951/951**, 0 fallidas, 0 omitidas. `test-results/` y `deliverables/` siguen sin versionar.
 - Gate SDD-1 **NO APROBADO**. `opencode.json` se preservo sin commit.
+
+## C08 recuperación R1/R2 (2026-12-09)
+
+- Rama `feature/c08-recovery-impl`. Commit de código y pruebas: `e01c92f` (`feat(idempotency): add C08 credential recovery and durable result query`).
+- Se añadieron dos lecturas de solo lectura con banderas independientes por defecto `false`: `GET /api/v1/idempotency/keys/{intentId}` (R1) y `GET /api/v1/idempotency/operations/{intentId}` (R2), con rate limit `idempotency-recovery` (30/min por `sub`).
+- R1 reproduce la credencial desde los parámetros persistidos y verifica el digesto; R2 lee el recibo terminal existente. Ninguna reemite, repite la mutación, altera capacidad ni extiende la admisión. Duplicados, digesto alterado, recibo ausente o mayor a 7 días fallan cerrados.
+- Se corrigió un defecto de laboratorio: los nombres de base de datos de prueba excedían 63 caracteres; no afectó código de producto.
+- Evidencia local en `test-results/c08-recovery-e01c92f/`: Architecture 2/2, Contract 9/9, Unit 478/478, Security 26/26, Integration 454/454; total **969/969**, 0 fallidas, 0 omitidas. SHA-256 en `docs/candidato-c08-recuperacion-e01c92f.md`.
+- Conteos: runtime normal **39** rutas; 14/14 recurrentes; C08 **3/3** candidatas; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
+- Gate SDD-1 **NO APROBADO**. Pendientes: nombres de DTO/estado, índice único `(account, environment, intentId)`, retención/purga y rotación/custodia del secreto.
+- Sin push, merge, despliegue, Azure, proveedores reales ni cambios de infraestructura. `opencode.json` se preservó sin commit.
