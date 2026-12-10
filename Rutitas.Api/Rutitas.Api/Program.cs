@@ -1,4 +1,4 @@
-
+﻿
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
@@ -36,6 +36,8 @@ BsonClassMap.TryRegisterClassMap<Rutitas.Domain.Entities.Route>(cm =>
 
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddControllers();
+builder.Services.AddSingleton<MongoPublicationQueries>();
+builder.Services.AddSingleton<Rutitas.Api.Services.RecurringTripQueries>();
 builder.Services.AddOpenApi();
 
 // ========================================
@@ -595,6 +597,43 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseRouting();
 Rutitas.Api.Maps.MapsRegistration.Use(app);
+// Authorization can return 401 before the profile action executes.
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsGet(context.Request.Method) &&
+        string.Equals(context.Request.Path.Value?.TrimEnd('/'), "/api/v1/users/me", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
+
+    await next(context);
+});
+    // RUTITAS-TESTING-NOSTORE-7
+    app.Use(async (context, next) =>
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+
+        var lecturasProtegidas = new[]
+        {
+            "/api/v1/users/me",
+            "/api/v1/published-routes",
+            "/api/v1/bookings/me"
+        };
+
+        if (context.Request.Method == "GET" &&
+            lecturasProtegidas.Any(x =>
+                string.Equals(path.TrimEnd('/'), x,
+                    StringComparison.OrdinalIgnoreCase)))
+        {
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            });
+        }
+
+        await next(context);
+    });
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
@@ -617,3 +656,4 @@ app.Run();
 // Permite crear el host desde
 // WebApplicationFactory<Program>.
 public partial class Program { }
+

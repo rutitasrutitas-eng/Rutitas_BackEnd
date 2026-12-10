@@ -1,0 +1,78 @@
+openapi: 3.1.0
+info:
+  title: Rutitas ML04 recomendaciones de rutas
+  version: 0.1.0-lab
+  description: Contrato retrospectivo de la operación existente con datos sintéticos en Testing aislado.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+paths:
+  /recommendations/routes:
+    post:
+      operationId: recommendRoutesMl04Lab
+      summary: Ordenar viajes sintéticos disponibles
+      description: >
+        Se registra solo con Recommendations:EnablePublicFixtureLab en Testing local.
+        Requiere una sesión activa. Acepta un cuerpo JSON de hasta 4096 bytes sin parámetros de consulta.
+        desiredDeparture debe ser futura y estar dentro de 30 días. Los puntos deben distar al menos 50 m.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [origin, destination, desiredDeparture, requiredSeats]
+              properties:
+                origin: { $ref: '#/components/schemas/Coordinate' }
+                destination: { $ref: '#/components/schemas/Coordinate' }
+                desiredDeparture: { type: string, format: date-time }
+                requiredSeats: { type: integer, minimum: 1, maximum: 4 }
+      responses:
+        '200':
+          description: Resultados sobre la fuente sintética, incluida la lista vacía válida.
+          headers:
+            X-Rutitas-Source:
+              schema: { type: string, const: synthetic-public-fixtures }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recommendations, algorithmVersion]
+                properties:
+                  recommendations:
+                    type: array
+                    maxItems: 50
+                    items:
+                      type: object
+                      required: [tripId, score, pickupDistanceKm, dropoffDistanceKm, departureDifferenceMinutes, availableSeats, reasons, algorithmVersion]
+                      properties:
+                        tripId: { type: string, pattern: '^SYN-ML04-[0-9]{3}$' }
+                        score: { type: number, minimum: 0, maximum: 100 }
+                        pickupDistanceKm: { type: number, minimum: 0 }
+                        dropoffDistanceKm: { type: number, minimum: 0 }
+                        departureDifferenceMinutes: { type: number, minimum: 0 }
+                        availableSeats: { type: integer, minimum: 1, maximum: 4 }
+                        reasons: { type: array, items: { type: string } }
+                        algorithmVersion: { type: string }
+                  algorithmVersion: { type: string }
+        '400': { description: 'Cuerpo, formato o valores inválidos.' }
+        '401': { description: 'Sesión ausente, inválida, expirada o revocada.' }
+        '403': { description: Acceso ajeno al laboratorio local. }
+        '404': { description: Operación deshabilitada en el runtime. }
+        '429': { description: Límite de solicitudes excedido. }
+        '503': { description: 'Fuente no disponible, cambió durante la consulta o la operación excedió su presupuesto de tiempo.' }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Coordinate:
+      type: object
+      additionalProperties: false
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
