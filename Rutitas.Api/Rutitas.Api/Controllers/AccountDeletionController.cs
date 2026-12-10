@@ -65,7 +65,7 @@ public sealed class AccountDeletionController : ControllerBase
 
         try
         {
-            if (_immediateDeletion is not null)
+            if (_immediateDeletion is { Enabled: true })
             {
                 if (!Request.Headers.TryGetValue("X-Confirm-Account-Deletion", out var confirmation) ||
                     confirmation.Count != 1 || confirmation[0] != "true")

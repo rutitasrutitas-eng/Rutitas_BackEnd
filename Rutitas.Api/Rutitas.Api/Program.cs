@@ -423,24 +423,11 @@ builder.Services.AddRateLimiter(options =>
 // 7. CONSTRUIR APLICACION
 // ========================================
 
-var enableImmediateDeletion = builder.Configuration.GetValue<bool>(
-    Rutitas.Api.Services.ImmediateAccountDeletion.EnabledKey);
-if (enableImmediateDeletion)
-{
-    if (!builder.Environment.IsEnvironment("Testing") ||
-        builder.Configuration.GetValue<bool>("AccountDeletionWorker:Enabled") ||
-        !Rutitas.Api.Services.ImmediateAccountDeletion.IsIsolatedMongoConnection(
-            builder.Configuration["MongoDb:ConnectionString"]) ||
-        builder.Configuration["MongoDb:DatabaseName"]?.StartsWith(
-            Rutitas.Api.Services.ImmediateAccountDeletion.DatabasePrefix,
-            StringComparison.Ordinal) != true)
-    {
-        throw new InvalidOperationException(
-            "Immediate account deletion requires a dedicated Testing database and a disabled legacy worker.");
-    }
-
-    builder.Services.AddScoped<Rutitas.Api.Services.ImmediateAccountDeletion>();
-}
+builder.Services.AddSingleton(sp => new Rutitas.Api.Services.ImmediateAccountDeletion(
+    sp.GetRequiredService<IMongoDatabase>(),
+    sp.GetRequiredService<Rutitas.Api.Services.MongoRecurringMutationStore>(),
+    sp.GetRequiredService<IConfiguration>().GetValue<bool>(
+        Rutitas.Api.Services.ImmediateAccountDeletion.EnabledKey)));
 
 Rutitas.Api.Services.AccountDeletionWorkerRegistration
     .AddAccountDeletionExecution(builder);
@@ -476,6 +463,24 @@ builder.Services.AddSingleton<
 
 Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
 var app = builder.Build();
+var enableImmediateDeletion = app.Services.GetRequiredService<
+    Rutitas.Api.Services.ImmediateAccountDeletion>().Enabled;
+if (enableImmediateDeletion)
+{
+    if (!app.Environment.IsEnvironment("Testing") ||
+        app.Configuration.GetValue<bool>("AccountDeletionWorker:Enabled") ||
+        !Rutitas.Api.Services.ImmediateAccountDeletion.IsIsolatedMongoConnection(
+            app.Configuration["MongoDb:ConnectionString"]) ||
+        app.Configuration["MongoDb:DatabaseName"]?.StartsWith(
+            Rutitas.Api.Services.ImmediateAccountDeletion.DatabasePrefix,
+            StringComparison.Ordinal) != true)
+    {
+        throw new InvalidOperationException(
+            "Immediate account deletion requires a dedicated Testing database and a disabled legacy worker.");
+    }
+
+}
+
 Rutitas.Api.Recommendations.LabRecommendations.Map(app);
 
 // Fail closed before database initialization.

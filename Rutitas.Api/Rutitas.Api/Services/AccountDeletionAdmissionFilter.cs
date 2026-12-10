@@ -10,7 +10,7 @@ public sealed class AccountDeletionAdmissionFilter(
     public void OnActionExecuting(
         ActionExecutingContext context)
     {
-        if (immediateDeletion is not null || admission.CanSchedule)
+        if (immediateDeletion is { Enabled: true } || admission.CanSchedule)
             return;
 
         context.HttpContext.Response.Headers.CacheControl =

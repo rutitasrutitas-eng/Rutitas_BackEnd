@@ -57,7 +57,8 @@ public sealed class ImmediateAccountDeletionHttpTests
 
             using var registration = await client.PostAsJsonAsync("/api/v1/auth/register", credentials);
             Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
-            using var login = await client.PostAsJsonAsync("/api/v1/auth/login", credentials);
+            var loginCredentials = new { credentials.email, credentials.password };
+            using var login = await client.PostAsJsonAsync("/api/v1/auth/login", loginCredentials);
             Assert.Equal(HttpStatusCode.OK, login.StatusCode);
             using var loginBody = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
@@ -101,7 +102,7 @@ public sealed class ImmediateAccountDeletionHttpTests
             if (fixture == "passenger")
             {
                 var departure = new DateTimeOffset(2026, 12, 16, 14, 0, 0, TimeSpan.Zero);
-                var location = new { name = "Sintético", lat = 20.0, lng = -99.0 };
+                var location = new { name = "SintÃ©tico", lat = 20.0, lng = -99.0 };
                 var money = new { amountMinor = 100, currency = "MXN" };
                 var vehicle = new { vehiclePublicId = "other-vehicle", make = "Synthetic", model = "A", color = "blue", enabledPassengerSeats = 4 };
                 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -172,7 +173,7 @@ public sealed class ImmediateAccountDeletionHttpTests
                 using var profile = await client.GetAsync("/api/v1/users/me");
                 Assert.Equal(HttpStatusCode.Unauthorized, profile.StatusCode);
                 client.DefaultRequestHeaders.Authorization = null;
-                using var retryLogin = await client.PostAsJsonAsync("/api/v1/auth/login", credentials);
+                using var retryLogin = await client.PostAsJsonAsync("/api/v1/auth/login", loginCredentials);
                 Assert.Equal(HttpStatusCode.Unauthorized, retryLogin.StatusCode);
             }
         }

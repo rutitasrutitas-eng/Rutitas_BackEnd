@@ -6,8 +6,10 @@ using Rutitas.Domain.Entities;
 
 namespace Rutitas.Api.Services;
 
-public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecurringMutationStore recurring)
+public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecurringMutationStore recurring, bool enabled)
 {
+    public bool Enabled { get; } = enabled;
+
     public const string EnabledKey = "AccountDeletion:EnableImmediateTesting";
     public const string DatabasePrefix = "rutitas_delete_immediate_test_";
 
@@ -38,7 +40,7 @@ public sealed class ImmediateAccountDeletion(IMongoDatabase database, MongoRecur
         long sessionVersion,
         CancellationToken cancellationToken)
     {
-        if (!ObjectId.TryParse(userId, out _) ||
+        if (!Enabled || !ObjectId.TryParse(userId, out _) ||
             !database.DatabaseNamespace.DatabaseName.StartsWith(DatabasePrefix, StringComparison.Ordinal))
         {
             return false;
