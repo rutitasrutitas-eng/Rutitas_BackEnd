@@ -173,3 +173,7 @@ Se localizaron en el ZIP los controladores `AuthController`, `UsersController` y
 - El contrato definitivo con la aplicación móvil, la decisión cloud y la autorización de gasto permanecen pendientes.
 
 **Brechas por verificar:** cabecera `Location` del registro; esquema y semántica de cada respuesta de error; aprobación del contrato con Android; ejecución de los workflows en GitHub y cobertura mínima exigida por el plan. No asumir cumplimiento completo por el solo hecho de tener pruebas verdes.
+
+## Referencia de verificación del 4 de diciembre de 2026
+
+El [corte técnico de Backend](../../docs/CORTE_BACKEND_2026-12-04.md) vincula los requisitos RF-U2-01 a RF-U2-07 con resultados de Backend, pruebas móviles de laboratorio y pendientes de aceptación.
