@@ -289,3 +289,10 @@ Se documentaron las 497 pruebas de Backend en `e9967a75`, la validación de dos 
 - Conteos: runtime normal **39** rutas; 14/14 recurrentes; C08 **3/3** candidatas; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
 - Gate SDD-1 **NO APROBADO**. Pendientes: nombres de DTO/estado, índice único `(account, environment, intentId)`, retención/purga y rotación/custodia del secreto.
 - Sin push, merge, despliegue, Azure, proveedores reales ni cambios de infraestructura. `opencode.json` se preservó sin commit.
+
+## Corrección de Gitleaks del PR #21 (2026-12-09)
+
+- El escaneo de historial `gitleaks git --redact=100 --exit-code 1` detectó 2 hallazgos `generic-api-key`, ambos la misma constante `Secret` sintética en las pruebas HTTP de idempotencia (`f3162c3`, `e01c92f`). La otra constante, `SyntheticPassword`, no fue marcada.
+- Se verificó que ambas son fixtures de pruebas en memoria: `Secret` se inyecta solo como configuración local de `TestApiFactory` y `SyntheticPassword` solo registra usuarios aleatorios `@example.test`; MongoDB es local (`127.0.0.1:27018/27032`). No hay copia en producción, configuración ni `main`; el secreto real de `Recurring:IdempotencyKeySecret` sigue sin versionarse.
+- Se añadieron dos excepciones puntuales por huella exacta en `.gitleaksignore`; la regla `generic-api-key` sigue activa y no se añadieron exclusiones globales. Escaneo posterior: 0 hallazgos en 115 commits.
+- Sin reescritura de historial, push, merge a `main` ni despliegue. `opencode.json`, `deliverables/` y `test-results/` quedaron fuera del commit.
