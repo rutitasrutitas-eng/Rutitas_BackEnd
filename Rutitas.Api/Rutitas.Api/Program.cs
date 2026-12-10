@@ -46,6 +46,8 @@ builder.Services.AddSingleton<Rutitas.Application.Interfaces.IVehicleRegistry>(
 builder.Services.AddSingleton<Rutitas.Api.Services.MongoRecurringTripWriteStore>();
 builder.Services.AddSingleton<Rutitas.Api.Services.MongoRecurringMutationStore>();
 builder.Services.AddSingleton<Rutitas.Api.Services.MongoIdempotencyCredentialStore>();
+builder.Services.AddSingleton<Rutitas.Api.Services.MongoIdempotencyRecoveryStore>();
+builder.Services.AddSingleton<Rutitas.Api.Services.IdempotencyRecoveryService>();
 builder.Services.AddOpenApi();
 
 // ========================================
@@ -369,6 +371,22 @@ builder.Services.AddRateLimiter(options =>
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
+    // C08 recovery: 30 consultas por minuto por cuenta autenticada.
+    options.AddPolicy("idempotency-recovery", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.Identity?.IsAuthenticated == true &&
+            context.User.FindFirst("sub") is { } subject
+                ? "user:" + subject.Value
+                : "ip:" + (context.Connection.RemoteIpAddress?
+                    .ToString() ?? "unknown"),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true

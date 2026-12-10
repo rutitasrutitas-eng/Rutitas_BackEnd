@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -172,7 +171,8 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             CandidateCommandFingerprint.Compute(operation, resource, body));
         if (!CandidateKeyRules.ValidBinding(binding))
             return Error(400, "INVALID_REQUEST");
-        var intentId = DeriveIntentId(actor, environment.EnvironmentName, credential);
+        var intentId = IdempotencyCredentialRules.DeriveMutationIntentId(actor,
+            environment.EnvironmentName, credential);
         var credentialHash = IdempotencyCredentialRules.Hash(credential);
         var now = clock.GetUtcNow();
         try
@@ -547,12 +547,6 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             buffer.Write(chunk, 0, read);
         }
         return buffer.ToArray();
-    }
-
-    private static Guid DeriveIntentId(string actor, string environment, string credential)
-    {
-        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{actor}\n{environment}\n{credential}"));
-        return new Guid(digest.AsSpan(0, 16));
     }
 
     private IActionResult Error(int status, string code)

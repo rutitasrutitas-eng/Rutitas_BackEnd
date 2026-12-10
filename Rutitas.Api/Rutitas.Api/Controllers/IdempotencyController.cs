@@ -10,14 +10,18 @@ using Rutitas.Application.RecurringPublications;
 
 namespace Rutitas.Api.Controllers;
 
-// Candidate C08 issuance surface:
+// Candidate C08 surface:
 //   POST /api/v1/idempotency/keys
-// Server-side, secret-backed and gated by its own default-off flag. Revocation is not
-// part of the candidate contract and remains an open decision.
+//   GET  /api/v1/idempotency/keys/{intentId}          (C08-R1, read-only)
+//   GET  /api/v1/idempotency/operations/{intentId}    (C08-R2, read-only)
+// Server-side, secret-backed and gated by independent default-off flags. Recovery never
+// creates an intent, reissues or rotates a credential, repeats a mutation or extends
+// admission. Revocation is not part of the candidate contract and remains open.
 [Authorize]
 [EnableRateLimiting("routes")]
 [Route("api/v1/idempotency")]
 public sealed class IdempotencyController(MongoIdempotencyCredentialStore store,
+    IdempotencyRecoveryService recovery,
     IConfiguration configuration, TimeProvider clock, IHostEnvironment environment,
     ILogger<IdempotencyController> logger) : ControllerBase
 {
@@ -30,11 +34,8 @@ public sealed class IdempotencyController(MongoIdempotencyCredentialStore store,
         if (!configuration.GetValue<bool>("Recurring:EnableIdempotencyIssue"))
             return Error(404, "NOT_FOUND");
 
-        var subjects = User.FindAll("sub").Select(claim => claim.Value).ToArray();
-        if (User.Identity?.IsAuthenticated != true || subjects.Length != 1
-            || string.IsNullOrWhiteSpace(subjects[0]))
+        if (!TryAccount(out var account))
             return Error(401, "UNAUTHENTICATED");
-        var account = subjects[0];
 
         if (Request.Query.Count != 0 || Request.ContentLength > 16384
             || !string.Equals(Request.ContentType?.Split(';', 2)[0].Trim(), "application/json",
@@ -128,6 +129,82 @@ public sealed class IdempotencyController(MongoIdempotencyCredentialStore store,
         admissionExpiresAtUtc = document["admissionExpiresAtUtc"].AsBsonDateTime
             .ToUniversalTime().ToString("O")
     };
+
+    [HttpGet("keys/{intentId}")]
+    [EnableRateLimiting("idempotency-recovery")]
+    public async Task<IActionResult> RecoverKey(string intentId, CancellationToken ct)
+    {
+        Response.Headers["Cache-Control"] = "no-store";
+        if (!configuration.GetValue<bool>("Recurring:EnableIdempotencyKeyRecovery"))
+            return Error(404, "NOT_FOUND");
+        if (!TryAccount(out var account)) return Error(401, "UNAUTHENTICATED");
+        if (Request.Query.Count != 0
+            || !IdempotencyCredentialRules.TryParseIntentId(intentId, out var intent))
+            return Error(400, "INVALID_REQUEST");
+
+        var secret = configuration["Recurring:IdempotencyKeySecret"];
+        if (secret is null || secret.Length < IdempotencyCredentialRules.MinimumSecretLength)
+        {
+            logger.LogError("Idempotency recovery is enabled without a usable secret.");
+            return Error(503, "TEMPORARILY_UNAVAILABLE");
+        }
+
+        try
+        {
+            var outcome = await recovery.RecoverKeyAsync(account, environment.EnvironmentName,
+                intent, secret, ct);
+            return outcome.Value is IdempotencyIssueResult result
+                ? Ok(result)
+                : Error(outcome.Status, outcome.Code ?? "TEMPORARILY_UNAVAILABLE");
+        }
+        catch (Exception ex) when (ex is MongoException or TimeoutException)
+        {
+            logger.LogWarning(ex, "Idempotency credential recovery failed");
+            return Error(503, "TEMPORARILY_UNAVAILABLE");
+        }
+    }
+
+    [HttpGet("operations/{intentId}")]
+    [EnableRateLimiting("idempotency-recovery")]
+    public async Task<IActionResult> RecoverOperation(string intentId, CancellationToken ct)
+    {
+        Response.Headers["Cache-Control"] = "no-store";
+        if (!configuration.GetValue<bool>("Recurring:EnableIdempotencyResultQuery"))
+            return Error(404, "NOT_FOUND");
+        if (!TryAccount(out var account)) return Error(401, "UNAUTHENTICATED");
+        if (Request.Query.Count != 0
+            || !IdempotencyCredentialRules.TryParseIntentId(intentId, out var intent))
+            return Error(400, "INVALID_REQUEST");
+
+        var secret = configuration["Recurring:IdempotencyKeySecret"];
+        if (secret is null || secret.Length < IdempotencyCredentialRules.MinimumSecretLength)
+        {
+            logger.LogError("Idempotency recovery is enabled without a usable secret.");
+            return Error(503, "TEMPORARILY_UNAVAILABLE");
+        }
+
+        try
+        {
+            var outcome = await recovery.RecoverResultAsync(account, environment.EnvironmentName,
+                intent, secret, ct);
+            return outcome.Value is IdempotencyOperationResult result
+                ? Ok(result)
+                : Error(outcome.Status, outcome.Code ?? "TEMPORARILY_UNAVAILABLE");
+        }
+        catch (Exception ex) when (ex is MongoException or TimeoutException)
+        {
+            logger.LogWarning(ex, "Idempotency result recovery failed");
+            return Error(503, "TEMPORARILY_UNAVAILABLE");
+        }
+    }
+
+    private bool TryAccount(out string account)
+    {
+        var subjects = User.FindAll("sub").Select(claim => claim.Value).ToArray();
+        account = subjects.Length == 1 ? subjects[0] : string.Empty;
+        return User.Identity?.IsAuthenticated == true && subjects.Length == 1
+            && !string.IsNullOrWhiteSpace(account);
+    }
 
     private IActionResult Error(int status, string code)
     {

@@ -18,6 +18,9 @@ public sealed record IdempotencyIssueResult(Guid IntentId, string IdempotencyKey
 public static class IdempotencyCredentialRules
 {
     public static readonly TimeSpan Admission = TimeSpan.FromHours(24);
+    // Ratified candidate policy: a terminal result stays replayable for seven days from
+    // the recorded terminal instant. Recovery never extends admission or that window.
+    public static readonly TimeSpan ResultWindow = TimeSpan.FromDays(7);
     public const int MinimumSecretLength = 32;
 
     private static readonly string[] Operations =
@@ -62,25 +65,36 @@ public static class IdempotencyCredentialRules
                 || !names.Contains("fingerprint"))
                 throw Invalid();
 
-            if (!root.GetProperty("intentId").TryGetGuid(out var intent) || intent == Guid.Empty)
+            if (!root.GetProperty("intentId").TryGetGuid(out var intent))
                 throw Invalid();
-            var operation = root.GetProperty("operation").GetString()!;
-            if (!Operations.Contains(operation, StringComparer.Ordinal)) throw Invalid();
-            var fingerprint = root.GetProperty("fingerprint").GetString()!;
-            if (!FingerprintPattern.IsMatch(fingerprint)) throw Invalid();
-
             string? resource = null;
             if (root.TryGetProperty("resourceId", out var value))
             {
                 if (value.ValueKind != JsonValueKind.String) throw Invalid();
                 resource = value.GetString();
-                if (resource is null || !IdPattern.IsMatch(resource)) throw Invalid();
             }
-            if (operation == "CREATE_PUBLICATION" ? resource is not null : resource is null)
-                throw Invalid();
 
-            return new IdempotencyIssueRequest(intent, operation, resource, fingerprint);
+            return Validated(intent, root.GetProperty("operation").GetString()!,
+                resource, root.GetProperty("fingerprint").GetString()!);
         }
+    }
+
+    // Same validation for a request reconstructed from a persisted credential document.
+    // Rehydrating never creates an intent: it only reproduces the immutable parameters that
+    // were admitted at issuance time.
+    public static IdempotencyIssueRequest Rehydrate(Guid intentId, string operation,
+        string? resourceId, string fingerprint) =>
+        Validated(intentId, operation, resourceId, fingerprint);
+
+    private static IdempotencyIssueRequest Validated(Guid intent, string operation,
+        string? resource, string fingerprint)
+    {
+        if (intent == Guid.Empty || !Operations.Contains(operation, StringComparer.Ordinal)
+            || fingerprint is null || !FingerprintPattern.IsMatch(fingerprint)
+            || (resource is not null && !IdPattern.IsMatch(resource))
+            || (operation == "CREATE_PUBLICATION" ? resource is not null : resource is null))
+            throw Invalid();
+        return new IdempotencyIssueRequest(intent, operation, resource, fingerprint);
     }
 
     // Deterministic, secret-backed credential: reissuing the same immutable parameters
@@ -98,6 +112,27 @@ public static class IdempotencyCredentialRules
 
     public static string Hash(string credential) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(credential))).ToLowerInvariant();
+
+    // Constant-time comparison against the persisted digest. Recovery must prove the
+    // reconstructed credential is exactly the one issued before returning it.
+    public static bool DigestMatches(string credential, string? storedHash)
+    {
+        if (storedHash is null) return false;
+        var computed = Encoding.ASCII.GetBytes(Hash(credential));
+        var stored = Encoding.ASCII.GetBytes(storedHash);
+        return stored.Length == computed.Length && CryptographicOperations.FixedTimeEquals(computed, stored);
+    }
+
+    // The write receipts are keyed by an intent derived from the credential itself, not by
+    // the issuance intentId. Both must be reproduced together without repeating the write.
+    public static Guid DeriveMutationIntentId(string account, string environment, string credential)
+    {
+        var digest = SHA256.HashData(StrictUtf8.GetBytes($"{account}\n{environment}\n{credential}"));
+        return new Guid(digest.AsSpan(0, 16));
+    }
+
+    public static bool TryParseIntentId(string? value, out Guid intentId) =>
+        Guid.TryParseExact(value, "D", out intentId) && intentId != Guid.Empty;
 
     public static string IntentDocumentId(string account, string environment, Guid intentId) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -143,7 +142,8 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
         if (!CandidateKeyRules.ValidBinding(binding))
             return Error(400, "INVALID_REQUEST");
 
-        var intentId = DeriveIntentId(actor, environment.EnvironmentName, credential);
+        var intentId = IdempotencyCredentialRules.DeriveMutationIntentId(actor,
+            environment.EnvironmentName, credential);
         try
         {
             var prepared = PublicationService.PrepareCreation(actor, input);
@@ -242,7 +242,8 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
         if (!CandidateKeyRules.ValidBinding(binding))
             return Error(400, "INVALID_REQUEST");
 
-        var intentId = DeriveIntentId(actor, environment.EnvironmentName, credential);
+        var intentId = IdempotencyCredentialRules.DeriveMutationIntentId(actor,
+            environment.EnvironmentName, credential);
         try
         {
             var now = clock.GetUtcNow();
@@ -353,7 +354,8 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
         if (departure <= now || departure > now.AddDays(TripScheduleRules.HorizonDays))
             return Error(400, "TIME_INVALID");
 
-        var intentId = DeriveIntentId(actor, environment.EnvironmentName, credential);
+        var intentId = IdempotencyCredentialRules.DeriveMutationIntentId(actor,
+            environment.EnvironmentName, credential);
         try
         {
             using var session = await database.Client.StartSessionAsync(cancellationToken: ct);
@@ -459,12 +461,6 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
             buffer.Write(chunk, 0, read);
         }
         return buffer.ToArray();
-    }
-
-    private static Guid DeriveIntentId(string actor, string environment, string credential)
-    {
-        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{actor}\n{environment}\n{credential}"));
-        return new Guid(digest.AsSpan(0, 16));
     }
 
     private async Task<IActionResult> Read(Func<string, Task<IActionResult>> action)

@@ -25,6 +25,18 @@ public sealed class MongoIdempotencyCredentialStore(IMongoDatabase database)
             { "intentId", intentId.ToString("D") }
         }).FirstOrDefaultAsync(ct);
 
+    // Recovery must fail closed: the collection has no unique index on
+    // (account, environment, intentId), so more than one candidate is ambiguous. The
+    // bounded read returns at most two documents; callers reject any duplicate.
+    internal async Task<IReadOnlyList<BsonDocument>> FindCandidatesByIntentAsync(string account,
+        string environment, Guid intentId, CancellationToken ct) =>
+        await credentials.Find(new BsonDocument
+        {
+            { "account", account },
+            { "environment", environment },
+            { "intentId", intentId.ToString("D") }
+        }).Sort(new BsonDocument("_id", 1)).Limit(2).ToListAsync(ct);
+
     internal async Task<BsonDocument?> FindByCredentialHashAsync(string credentialHash,
         CancellationToken ct) =>
         await credentials.Find(new BsonDocument("_id", credentialHash)).FirstOrDefaultAsync(ct);
