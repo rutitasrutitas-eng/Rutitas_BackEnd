@@ -169,6 +169,10 @@ Auditoria nativa y CI Linux pendientes.
 Merge, Azure real y produccion: NO-GO.
 Presupuesto adicional autorizado: 0 MXN.
 
+## Corte técnico Backend · 2026-12-04
+
+Se documentaron las 497 pruebas de Backend en `e9967a75`, la validación de dos instancias en laboratorio y el catálogo Android `labInt05` contra INT04.7. El [corte y su matriz](docs/CORTE_BACKEND_2026-12-04.md) conservan el ambiente y la revisión de cada resultado.
+
 ## Implementación de escrituras recurrentes v0.3 (2026-12-08)
 
 - Rama `feature/recurring-writes-product`, creada desde `feature/backend-audit-endpoints` (`8b466256e7cee7400f6c83becab6566df1490cfd`) e independiente de `main`. SHA de esta entrega: `fdab5f08f7a60946700f502f9945850cbc1880a0`.
