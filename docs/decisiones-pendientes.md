@@ -15,6 +15,12 @@ Todas estas decisiones siguen **sin aprobación humana**. No impiden preparar la
 
 Esta entrega **no** decide endpoints, modelos de producto, pantallas, proveedor cloud, base de datos ni operaciones funcionales.
 
+## Ratificación modular M-05 (2026-12-12)
+
+DaRa ratificó la opción B de reprogramación, exclusivamente para la implementación experimental local: crear reemplazo PREPARED, no visible ni reservable; cancelar original y reservas activas atómicamente con `RESCHEDULE`, preservando snapshots/condiciones e historial; activar después de cancelación definitiva y revalidación de disponibilidad, capacidad, vehículo, conductor y conflictos temporales; reservas nuevas voluntarias, sin transferencia; ACTIVATE idempotente recuperable que deja PREPARED ante fallo y nunca reactiva el original; DISCARD permitido por contrato sin revertir la cancelación. Se mantienen autorización, concurrencia, atomicidad, privacidad e idempotencia C08.
+
+Esta ratificación acotada **no** cierra BACKEND-D06, no ratifica las demás DEC, la Constitución ni Gate SDD-1 y no habilita entornos conectados, Azure o Release. La bandera `Recurring:EnableTripReschedule` continúa desactivada por defecto; no se ejecutaron mutaciones conectadas.
+
 ## Registro de alternativas exploradas (2026-11-04)
 
 El usuario comunicó dos restricciones académicas: **NoSQL obligatoria** y alojamiento limitado a **Azure, AWS o Google Cloud**. Queda pendiente incorporar la fuente primaria/fecha docente. El equipo prefiere **ASP.NET Core 10 con C#** y **Google Cloud Run + Firestore**, con Maps y posible Firebase Authentication. Esta preferencia **no** modifica el estado de `BACKEND-D05`, que sigue `propuesto` y sin aprobador designado.

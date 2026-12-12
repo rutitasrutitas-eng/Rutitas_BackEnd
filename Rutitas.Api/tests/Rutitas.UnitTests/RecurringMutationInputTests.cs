@@ -11,6 +11,7 @@ public sealed class RecurringMutationInputTests
         var request = RecurringMutationJsonInput.ParseEdit(
             """{"expectedVersion":3,"command":"EDIT","serviceDate":"2026-12-20","departureLocalTime":"08:30","capacity":2,"operationalDurationMinutes":90,"waitMinutes":5,"pricePerSeat":{"amountMinor":1500,"currency":"MXN"},"vehicleId":"vehicle1","pickupPointIds":["pickup1","pickup2"]}""");
         Assert.Equal(3, request.ExpectedVersion);
+        Assert.Equal("EDIT", request.Command);
         Assert.Equal("2026-12-20", request.Fields.ServiceDate);
         Assert.Equal("08:30", request.Fields.DepartureLocalTime);
         Assert.Equal(2, request.Fields.Capacity);
@@ -42,15 +43,21 @@ public sealed class RecurringMutationInputTests
 
     [Theory]
     [InlineData("ACTIVATE")]
-    [InlineData("PREPARE")]
     [InlineData("DISCARD")]
-    public void RescheduleCommandsStayUnavailable(string command)
+    public void ParsesRescheduleTransitionsWithoutAcceptingExtraFields(string command)
     {
-        var error = Assert.Throws<InvalidOperationException>(() =>
-            RecurringMutationJsonInput.ParseEdit(
-                $$"""{"expectedVersion":2,"command":"{{command}}"}"""));
-        Assert.Equal("RESCHEDULE_NOT_ENABLED", error.Message);
+        var request = RecurringMutationJsonInput.ParseEdit(
+            $$"""{"expectedVersion":2,"command":"{{command}}"}""");
+        Assert.Equal(2, request.ExpectedVersion);
+        Assert.Equal(command, request.Command);
     }
+
+    [Theory]
+    [InlineData("""{"expectedVersion":2,"command":"ACTIVATE","capacity":2}""")]
+    [InlineData("""{"expectedVersion":2,"command":"DISCARD","unknown":true}""")]
+    [InlineData("""{"expectedVersion":2,"command":"PREPARE"}""")]
+    public void RejectsMalformedRescheduleTransitions(string json) =>
+        Assert.Throws<ArgumentException>(() => RecurringMutationJsonInput.ParseEdit(json));
 
     [Fact]
     public void ParsesCancellationWithoutReschedule()

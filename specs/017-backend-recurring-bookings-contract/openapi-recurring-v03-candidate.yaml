@@ -2,13 +2,25 @@ openapi: 3.1.0
 info:
   title: Rutitas — Salidas y reservas recurrentes (candidato)
   version: 0.3.0-candidate
-  description: Candidato documental autorizado de 14 operaciones. No implementado ni desplegado. DEC-01 a DEC-10
-    y autorizaciones modulares; decisiones tecnicas pendientes segun matriz. No sustituye v0.2.
+  description: Candidato documental de 14 operaciones. Implementaciones locales candidatas no conectadas ni desplegadas. DEC-01 a DEC-10
+    y autorizaciones modulares; decisiones tecnicas pendientes segun matriz. No sustituye v0.2. Coordinacion ratifico
+    el 2026-12-12 unicamente la semantica por fases M-05 descrita en x-coordination-ratifications; no ratifica el resto
+    de decisiones, Gate SDD-1, habilitacion conectada ni Release.
 servers:
 - url: /api/v1
   description: Prefijo propuesto, no servidor disponible.
-x-status: CANDIDATE_NOT_IMPLEMENTED
+x-status: CANDIDATE_LOCAL_IMPLEMENTATION_NOT_DEPLOYED
 x-baseline: ffe93e73381a556ba0ffff48172599fbfd4f51ce
+x-coordination-ratifications:
+- id: M-05-OPTION-B
+  date: '2026-12-12'
+  scope: Reprogramacion en PREPARED, RESCHEDULE atomico, ACTIVATE idempotente y DISCARD sin compensacion.
+  decision: Ratified by DaRa coordination for local experimental implementation only.
+  limitations:
+  - All runtime feature flags remain disabled by default.
+  - No connected environment or Release is authorized.
+  - No passenger booking transfer and no reactivation of the cancelled original.
+  - Global SDD-1 and other DEC decisions remain unresolved.
 security:
 - bearerAuth: []
 tags:
@@ -215,7 +227,11 @@ paths:
       summary: Crear salida individual
       description: Owner eligible; UTC derived from date, local time and IANA zone; reject ambiguity, enforce 30-day
         horizon, unique occurrence, authorized vehicle and 15-minute margin with either same driver or vehicle.
-        PREPARED candidate not bookable. No automatic generation.
+        SCHEDULED creates a normal departure. PREPARED requires replacesTripInstanceId linking a future SCHEDULED
+        trip of the same owner and publication; it is owner-only, not publicly visible and never bookable. Its create
+        intent has an immutable historical PREPARED response. No automatic generation. M-05 is local experimental
+        behavior only; Recurring:EnableTripReschedule defaults false.
+      x-feature-flag: Recurring:EnableTripReschedule
       parameters:
       - name: publishedRouteId
         in: path
@@ -323,10 +339,14 @@ paths:
       tags:
       - Trips
       summary: Editar salida propia con version
-      description: Owner only, expectedVersion atomic. EDIT only permitted fields; material changes cannot silently
-        modify active accepted conditions. ACTIVATE requires definitively cancelled linked original and revalidation;
-        DISCARD only prepared. Candidate transitions, no automatic transfer/reactivation. Guard driver and vehicle
-        conflicts.
+      description: Owner only, expectedVersion and distinct Idempotency-Key for each command. EDIT only permitted
+        fields; material changes cannot silently modify active accepted conditions. ACTIVATE applies only to a linked
+        PREPARED replacement after definitive RESCHEDULE cancellation, then revalidates availability, capacity, vehicle,
+        driver and temporal conflicts under guards. Failure leaves PREPARED and may be retried idempotently after a
+        new confirmed intent; the cancelled original is never reactivated. DISCARD applies only to PREPARED and never
+        reverses original cancellation. No booking transfer. M-05 local experimental behavior only; feature flag defaults
+        false.
+      x-feature-flag: Recurring:EnableTripReschedule
       parameters:
       - name: tripInstanceId
         in: path
@@ -732,6 +752,12 @@ paths:
       summary: Cancelar salida completa
       tags:
       - Trips
+      description: RESCHEDULE requires a same-owner, same-publication PREPARED replacement reference. In one Mongo
+        transaction, cancel the original and all active bookings, preserve accepted-condition snapshots and booking
+        history, and bind the original to the replacement. No bookings are transferred. This is a separate stage from
+        ACTIVATE; a transaction failure leaves original and bookings unchanged. The replacement remains PREPARED until
+        ACTIVATE succeeds. Owner only and before departure. M-05 local experimental behavior only; flag defaults false.
+      x-feature-flag: Recurring:EnableTripReschedule
       parameters:
       - name: tripInstanceId
         in: path
@@ -791,9 +817,6 @@ paths:
           $ref: '#/components/responses/Error500'
         '503':
           $ref: '#/components/responses/Error503'
-      description: Owner only before departure; expectedVersion. Atomically close trip, cancel active bookings,
-        restore once, preserve history, release assignment and record events and result. Prepared replacement stays
-        disabled until separate verified activation. No delivery guarantee.
       x-idempotency-operation: CANCEL_TRIP
   /idempotency/keys:
     post:

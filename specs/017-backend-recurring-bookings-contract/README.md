@@ -57,4 +57,6 @@ Revisión posterior REC-06.2: consultar sección 8 de la matriz conjunta para co
 
 ## Actualización 01/12/2026 — candidato v0.3
 
-Este README conserva el histórico v0.2. El candidato vigente para revisión es [`openapi-recurring-v03-candidate.yaml`](openapi-recurring-v03-candidate.yaml), 14 operaciones. La sección 14 de la [matriz](matriz-conciliacion-conjunta.md) documenta las diferencias y condiciones de autorización. El YAML v0.2 y sus ejemplos/validaciones históricas permanecen intactos. No implementado; Gate SDD-1 NO APROBADO.
+Este README conserva el histórico v0.2. El candidato para revisión es [`openapi-recurring-v03-candidate.yaml`](openapi-recurring-v03-candidate.yaml), 14 operaciones. La sección 14 de la [matriz](matriz-conciliacion-conjunta.md) documenta las diferencias y condiciones de autorización. El YAML v0.2 y sus ejemplos/validaciones históricas permanecen intactos. Gate SDD-1 NO APROBADO.
+
+**Actualización 12/12/2026:** Coordinación ratificó únicamente M-05 opción B para implementación experimental local. Su registro y pruebas están en §12.7 de la [matriz conjunta](matriz-conciliacion-conjunta.md), §15 de la [trazabilidad](../../docs/trazabilidad-recurrentes-v03.md) y [matriz de validación](matriz-validacion.md). Las banderas continúan apagadas por defecto; no se autoriza conexión ni Release. Esta actualización modular no aprueba el YAML v0.3 completo ni las demás decisiones DEC.

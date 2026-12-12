@@ -20,6 +20,8 @@
 
 La correspondencia se basa en los tres documentos de Ame y su respuesta posterior, no en revisión directa del código Android. La regresión Android-005 permanece independiente. Existe conformidad tripartita de principios con observaciones; no aprobación definitiva ni autorización de implementación.
 
+**Actualización M-05 (2026-12-12):** DaRa ratificó únicamente la semántica experimental local de reprogramación opción B registrada en la sección 12.7 de `matriz-conciliacion-conjunta.md`. D15 continúa abierto para aprobación integral del contrato/producto, entornos conectados y Release; no se amplía su estado global por esta ratificación modular.
+
 ## Criterios de aceptación documental
 
 - 11 operaciones, 17 esquemas, autenticación y errores declarados; DTO de escritura estrictos y sin propietario/saldo manipulable.
