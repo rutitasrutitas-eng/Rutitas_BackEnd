@@ -25,9 +25,9 @@ namespace Rutitas.Api.Controllers;
 //   POST   /api/v1/trips/{tripInstanceId}/cancel
 //   POST   /api/v1/trips/{tripInstanceId}/bookings
 //   POST   /api/v1/bookings/{bookingId}/cancel
-// Each operation has its own default-off flag. The reschedule protocol
-// (PREPARED/ACTIVATE/DISCARD, reason RESCHEDULE and booking transfer) is intentionally
-// not implemented: the decision remains open.
+// Each operation has its own default-off flag. Rescheduling is additionally gated by
+// Recurring:EnableTripReschedule and uses separate idempotent PREPARED/CANCEL/ACTIVATE
+// or DISCARD commands. Existing bookings are cancelled with the original, never transferred.
 [Authorize]
 [EnableRateLimiting("routes")]
 [Route("api/v1")]
@@ -49,7 +49,8 @@ public sealed class RecurringWritesController(IMongoDatabase database,
     public async Task<IActionResult> UpdateTrip(string tripInstanceId, CancellationToken ct)
     {
         Response.Headers["Cache-Control"] = "no-store";
-        if (!configuration.GetValue<bool>("Recurring:EnableTripEdit"))
+        if (!configuration.GetValue<bool>("Recurring:EnableTripEdit")
+            && !configuration.GetValue<bool>("Recurring:EnableTripReschedule"))
             return Error(404, "NOT_FOUND");
         if (!TryActor(out var actor)) return Error(401, "UNAUTHENTICATED");
         if (!TripScheduleRules.ValidId(tripInstanceId) || Request.Query.Count != 0
@@ -64,10 +65,6 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             body = await ReadBodyAsync(ct);
             input = RecurringMutationJsonInput.ParseEdit(StrictUtf8.GetString(body));
         }
-        catch (InvalidOperationException ex) when (ex.Message == "RESCHEDULE_NOT_ENABLED")
-        {
-            return Error(409, "RESCHEDULE_NOT_ENABLED");
-        }
         catch (PublicationRuleException ex)
         {
             return Error(ex.Status, ex.Code);
@@ -77,8 +74,14 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             return Error(400, "INVALID_REQUEST");
         }
 
+        if (input.Command is "ACTIVATE" or "DISCARD"
+            && !configuration.GetValue<bool>("Recurring:EnableTripReschedule"))
+            return Error(409, "RESCHEDULE_NOT_ENABLED");
+        if (input.Command == "EDIT" && !configuration.GetValue<bool>("Recurring:EnableTripEdit"))
+            return Error(404, "NOT_FOUND");
+
         return await ExecuteAsync(actor, "UPDATE_TRIP", tripInstanceId, credential, body,
-            (session, now, token) => EditAsync(actor, tripInstanceId, input, session, now, token), ct);
+            (session, now, token) => ChangeTripAsync(actor, tripInstanceId, input, session, now, token), ct);
     }
 
     [HttpPost("trips/{tripInstanceId}/cancel")]
@@ -108,6 +111,10 @@ public sealed class RecurringWritesController(IMongoDatabase database,
         {
             return Error(400, "INVALID_REQUEST");
         }
+
+        if (input.ReasonCode == "RESCHEDULE"
+            && !configuration.GetValue<bool>("Recurring:EnableTripReschedule"))
+            return Error(409, "RESCHEDULE_NOT_ENABLED");
 
         return await ExecuteAsync(actor, "CANCEL_TRIP", tripInstanceId, credential, body,
             (session, now, token) => CancelTripAsync(actor, tripInstanceId, input, session, now, token), ct);
@@ -227,6 +234,12 @@ public sealed class RecurringWritesController(IMongoDatabase database,
         }
     }
 
+    private Task<MutationResult> ChangeTripAsync(string actor, string tripId, TripEditRequest input,
+        IClientSessionHandle session, DateTimeOffset now, CancellationToken ct) =>
+        input.Command == "EDIT"
+            ? EditAsync(actor, tripId, input, session, now, ct)
+            : TransitionPreparedTripAsync(actor, tripId, input, session, now, ct);
+
     private async Task<MutationResult> EditAsync(string actor, string tripId, TripEditRequest input,
         IClientSessionHandle session, DateTimeOffset now, CancellationToken ct)
     {
@@ -341,6 +354,132 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             FunctionalTripsController.ProjectTrip(candidate, actor, CandidateBookingReason.None), null);
     }
 
+    private async Task<MutationResult> TransitionPreparedTripAsync(string actor, string tripId,
+        TripEditRequest input, IClientSessionHandle session, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!configuration.GetValue<bool>("Recurring:EnableTripReschedule"))
+            throw new PublicationRuleException("RESCHEDULE_NOT_ENABLED", 409);
+
+        var current = await store.FindOwnedTripInTransactionAsync(session, actor, tripId, ct)
+            ?? throw new PublicationRuleException("NOT_FOUND", 404);
+        if (current.Version != input.ExpectedVersion || current.Version >= RecurringMutationJsonInput.MaxVersion)
+            throw new PublicationRuleException("VERSION_CONFLICT", 409);
+
+        if (input.Command == "DISCARD")
+        {
+            if (current.Status != "PREPARED")
+                throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE", 409);
+            await store.LockGuardsInTransactionAsync(session, actor, [current.VehicleId], ct);
+            var active = await store.FindActiveBookingsInTransactionAsync(session, current.Id, ct);
+            if (current.Occupied != 0 || active.Length != 0)
+                throw new PublicationRuleException("HISTORICAL_CAPACITY_UNRESOLVED", 409);
+            var discarded = current with { Status = "DISCARDED", Version = current.Version + 1 };
+            await store.ReplaceTripInTransactionAsync(session, current, discarded, ct);
+            return new MutationResult(200,
+                FunctionalTripsController.ProjectTrip(discarded, actor, CandidateBookingReason.BookingClosed), null);
+        }
+
+        if (input.Command != "ACTIVATE" || current.Status != "PREPARED" || current.Replaces is null)
+            throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE", 409);
+
+        var original = await store.FindOwnedTripInTransactionAsync(session, actor, current.Replaces, ct)
+            ?? throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE", 409);
+        if (original.Status != "CANCELLED" || original.CancelReason != "RESCHEDULE"
+            || original.Replacement != current.Id || original.Publication != current.Publication)
+            throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE", 409);
+
+        await store.LockGuardsInTransactionAsync(session, actor,
+            [original.VehicleId, current.VehicleId], ct);
+        var activeBookings = await store.FindActiveBookingsInTransactionAsync(session, current.Id, ct);
+        if (current.Occupied != 0 || activeBookings.Length != 0)
+            throw new PublicationRuleException("HISTORICAL_CAPACITY_UNRESOLVED", 409);
+
+        var candidate = await RevalidatePreparedTripAsync(actor, current, now, session, ct);
+        var conflicts = await store.FindPotentialConflictsInTransactionAsync(
+            session, actor, candidate.VehicleId, candidate.Publication, ct);
+        foreach (var row in conflicts.Where(row => row.Id != current.Id))
+        {
+            if (row.Publication == candidate.Publication && row.Departure == candidate.Departure)
+                throw new PublicationRuleException("DUPLICATE_TRIP_OCCURRENCE", 409);
+            if (row.Status == "SCHEDULED" && TripScheduleRules.Incompatible(
+                    new TripWindow(row.Owner, row.VehicleId, row.Departure, row.Duration),
+                    new TripWindow(candidate.Owner, candidate.VehicleId, candidate.Departure,
+                        candidate.Duration)))
+                throw new PublicationRuleException(
+                    row.Owner == actor ? "DRIVER_SCHEDULE_CONFLICT" : "VEHICLE_SCHEDULE_CONFLICT", 409);
+        }
+
+        var activated = candidate with
+        {
+            Status = "SCHEDULED",
+            Version = current.Version + 1,
+            ConditionsVersion = current.ConditionsVersion + 1
+        };
+        await store.ReplaceTripInTransactionAsync(session, current, activated, ct);
+        logger.LogInformation("Prepared trip {TripId} activated by owner {OwnerId}", tripId, actor);
+        return new MutationResult(200,
+            FunctionalTripsController.ProjectTrip(activated, actor, CandidateBookingReason.None), null);
+    }
+
+    private async Task<FunctionalTripsController.TripRow> RevalidatePreparedTripAsync(string actor,
+        FunctionalTripsController.TripRow prepared, DateTimeOffset now,
+        IClientSessionHandle session, CancellationToken ct)
+    {
+        var publication = await publications.FindOwnedEntityInTransactionAsync(
+            session, actor, prepared.Publication, ct)
+            ?? throw new PublicationRuleException("NOT_FOUND", 404);
+        if (publication.Status != "PUBLISHED")
+            throw new PublicationRuleException("NOT_FOUND", 404);
+
+        var user = await users.GetByIdAsync(actor, ct);
+        if (user is null || user.Status != "active")
+            throw new PublicationRuleException("UNAUTHENTICATED", 401);
+
+        var eligibility = await vehicles.ResolveAsync(actor, prepared.VehicleId, prepared.Capacity, ct);
+        if (!eligibility.IsEligible || eligibility.Vehicle is not { } vehicle
+            || !TripScheduleRules.ValidLimits(prepared.Capacity, 0,
+                vehicle.EnabledPassengerSeats, prepared.Price.AmountMinor, prepared.Duration, prepared.Wait))
+            throw new PublicationRuleException("VEHICLE_NOT_ELIGIBLE", 409);
+
+        DateTimeOffset departure;
+        try
+        {
+            departure = TripScheduleRules.ResolveDeparture(prepared.ServiceDate,
+                prepared.DepartureLocalTime, TripScheduleRules.PilotZone);
+        }
+        catch (ArgumentException)
+        {
+            throw new PublicationRuleException("TIME_INVALID", 400);
+        }
+        if (departure <= now.AddMinutes(TripScheduleRules.BookingCutoffMinutes)
+            || departure > now.AddDays(TripScheduleRules.HorizonDays))
+            throw new PublicationRuleException("TIME_INVALID", 400);
+
+        var day = DateOnly.ParseExact(prepared.ServiceDate, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+            .DayOfWeek.ToString()[..3].ToUpperInvariant();
+        if (publication.Recurring && !publication.Days.Contains(day))
+            throw new PublicationRuleException("TIME_INVALID", 400);
+
+        var pickupIds = prepared.Pickups.Select(point => point.PickupPointId).ToArray();
+        var pickups = publication.PickupPoints
+            .Where(point => pickupIds.Contains(point.PickupPointId, StringComparer.Ordinal))
+            .OrderBy(point => point.Order).ToArray();
+        if (pickups.Length != pickupIds.Length)
+            throw new PublicationRuleException("INVALID_REQUEST", 400);
+
+        return prepared with
+        {
+            Departure = departure,
+            Origin = publication.Origin,
+            Destination = publication.Destination,
+            Pickups = pickups,
+            Vehicle = new IsolatedTripVehicle(vehicle.VehicleId, vehicle.Make, vehicle.Model,
+                vehicle.Color, vehicle.EnabledPassengerSeats),
+            DriverPublicId = actor,
+            DriverName = user.DisplayName
+        };
+    }
+
     private async Task<MutationResult> CancelTripAsync(string actor, string tripId,
         TripCancelRequest input, IClientSessionHandle session, DateTimeOffset now, CancellationToken ct)
     {
@@ -348,12 +487,34 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             ?? throw new PublicationRuleException("NOT_FOUND", 404);
         if (current.Version != input.ExpectedVersion)
             throw new PublicationRuleException("VERSION_CONFLICT", 409);
+        FunctionalTripsController.TripRow? replacement = null;
         if (input.ReasonCode == "RESCHEDULE")
-            throw new PublicationRuleException("RESCHEDULE_NOT_ENABLED", 409);
+        {
+            if (!configuration.GetValue<bool>("Recurring:EnableTripReschedule"))
+                throw new PublicationRuleException("RESCHEDULE_NOT_ENABLED", 409);
+            replacement = await store.FindOwnedTripInTransactionAsync(
+                session, actor, input.ReplacementTripInstanceId!, ct)
+                ?? throw new PublicationRuleException("NOT_FOUND", 404);
+            if (replacement.Id == current.Id || replacement.Status != "PREPARED"
+                || replacement.Replaces != current.Id || replacement.Publication != current.Publication
+                || replacement.PreparedAt is null || replacement.Occupied != 0)
+                throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE", 409);
+            var replacementBookings = await store.FindActiveBookingsInTransactionAsync(
+                session, replacement.Id, ct);
+            if (replacementBookings.Length != 0)
+                throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE", 409);
+        }
         if (current.Status != "SCHEDULED" || current.Departure <= now)
             throw new PublicationRuleException("CANCELLATION_NOT_ALLOWED", 409);
 
-        await store.LockGuardsInTransactionAsync(session, actor, new[] { current.VehicleId }, ct);
+        if (input.ReasonCode == "RESCHEDULE")
+        {
+            // A cancellation and every active-booking transition share one Mongo transaction.
+            // The new trip remains PREPARED until a distinct ACTIVATE command succeeds.
+        }
+
+        await store.LockGuardsInTransactionAsync(session, actor,
+            replacement is null ? [current.VehicleId] : [current.VehicleId, replacement.VehicleId], ct);
         var active = await store.FindActiveBookingsInTransactionAsync(session, current.Id, ct);
         if (active.Length > 4 || active.Sum(booking => booking.Seats) != current.Occupied
             || active.Select(booking => booking.Passenger).Distinct(StringComparer.Ordinal).Count()
@@ -366,7 +527,8 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             Occupied = 0,
             Version = current.Version + 1,
             CancelledAt = now,
-            CancelReason = input.ReasonCode
+            CancelReason = input.ReasonCode,
+            Replacement = replacement?.Id
         };
         await store.ReplaceTripInTransactionAsync(session, current, changed, ct);
         foreach (var booking in active)

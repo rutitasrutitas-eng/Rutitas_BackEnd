@@ -322,12 +322,9 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
             return Error(400, "INVALID_REQUEST");
         }
 
-        // Rescheduling protocol (PREPARED/ACTIVATE) is still an open decision; this
-        // increment must not invent it. Only a fresh SCHEDULED occurrence is admitted.
-        if (input.Mode != "SCHEDULED")
+        if (input.Mode == "PREPARED"
+            && !configuration.GetValue<bool>("Recurring:EnableTripReschedule"))
             return Error(409, "RESCHEDULE_NOT_ENABLED");
-        if (input.ReplacesTripInstanceId is not null)
-            return Error(400, "INVALID_REQUEST");
         if (!TripScheduleRules.ValidId(input.VehicleId)
             || input.PickupPointIds.Length is < 1 or > 20
             || input.PickupPointIds.Any(id => !TripScheduleRules.ValidId(id))
@@ -401,20 +398,40 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
                 if (pickups.Length != input.PickupPointIds.Length)
                     throw new PublicationRuleException("INVALID_REQUEST", 400);
 
-                await tripWrites.LockGuardsInTransactionAsync(transaction, actor, input.VehicleId, token);
+                FunctionalTripsController.TripRow? original = null;
+                if (input.Mode == "PREPARED")
+                {
+                    if (input.ReplacesTripInstanceId is null)
+                        throw new PublicationRuleException("INVALID_REQUEST", 400);
+                    original = await tripWrites.FindOwnedTripInTransactionAsync(
+                        transaction, actor, input.ReplacesTripInstanceId, token)
+                        ?? throw new PublicationRuleException("NOT_FOUND", 404);
+                    if (original.Publication != publishedRouteId
+                        || original.Status != "SCHEDULED"
+                        || original.Departure <= now)
+                        throw new PublicationRuleException("REPLACEMENT_NOT_ACTIVATABLE", 409);
+                }
+
+                await tripWrites.LockGuardsInTransactionAsync(transaction, actor,
+                    original is null ? [input.VehicleId] : [original.VehicleId, input.VehicleId], token);
                 var conflicts = await tripWrites.FindPotentialConflictsInTransactionAsync(
                     transaction, actor, input.VehicleId, publishedRouteId, token);
+                if (original is not null && conflicts.Any(row => row.Replaces == original.Id
+                    && row.Status == "PREPARED"))
+                    throw new PublicationRuleException("REPLACEMENT_ALREADY_OPEN", 409);
                 var candidate = new FunctionalTripsController.TripRow(
                     Guid.NewGuid().ToString("N"), publishedRouteId, actor, input.VehicleId, input.ServiceDate,
                     input.DepartureLocalTime, departure, input.Capacity, input.OperationalDurationMinutes,
                     input.WaitMinutes, input.PricePerSeat, publication.Origin, publication.Destination, pickups,
                     new IsolatedTripVehicle(vehicle.VehicleId, vehicle.Make, vehicle.Model, vehicle.Color,
-                        vehicle.EnabledPassengerSeats), actor, user.DisplayName);
+                        vehicle.EnabledPassengerSeats), actor, user.DisplayName,
+                    Status: input.Mode, Replaces: original?.Id,
+                    PreparedAt: original is null ? null : now);
                 foreach (var row in conflicts)
                 {
                     if (row.Publication == publishedRouteId && row.Departure == departure)
                         throw new PublicationRuleException("DUPLICATE_TRIP_OCCURRENCE", 409);
-                    if (row.Status == "SCHEDULED" && TripScheduleRules.Incompatible(
+                    if (row.Id != original?.Id && row.Status == "SCHEDULED" && TripScheduleRules.Incompatible(
                             new TripWindow(row.Owner, row.VehicleId, row.Departure, row.Duration),
                             new TripWindow(candidate.Owner, candidate.VehicleId, candidate.Departure,
                                 candidate.Duration)))
@@ -427,11 +444,15 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
             }, new TransactionOptions(readConcern: ReadConcern.Snapshot,
                 readPreference: ReadPreference.Primary, writeConcern: WriteConcern.WMajority), ct);
 
-            var stored = await tripWrites.FindOwnedTripAsync(actor, receipt.TripInstanceId, ct);
-            if (stored is null) return Error(503, "RESULT_UNKNOWN");
             Response.Headers["Idempotency-Replayed"] = receipt.Replayed ? "true" : "false";
-            return new JsonResult(FunctionalTripsController.ProjectTrip(stored, actor, CandidateBookingReason.None))
-                { StatusCode = 201 };
+            if (receipt.ResultPayload is not null)
+                return new ContentResult { StatusCode = 201, ContentType = "application/json", Content = receipt.ResultPayload };
+            var stored = await tripWrites.FindOwnedTripAsync(actor, receipt.TripInstanceId, ct);
+            if (stored is null || stored.Status != input.Mode)
+                return Error(409, "IDEMPOTENCY_RESULT_UNAVAILABLE");
+            var bookingReason = stored.Status == "SCHEDULED"
+                ? CandidateBookingReason.None : CandidateBookingReason.BookingClosed;
+            return new JsonResult(FunctionalTripsController.ProjectTrip(stored, actor, bookingReason)) { StatusCode = 201 };
         }
         catch (PublicationRuleException ex)
         {

@@ -80,6 +80,12 @@ public static class TripCreationJsonInput
                 replaces = replacement.GetString();
             }
 
+            var mode = root.GetProperty("mode").GetString();
+            if (mode is not ("SCHEDULED" or "PREPARED")
+                || (mode == "PREPARED") != names.Contains("replacesTripInstanceId")
+                || (replaces is not null && !Rutitas.Domain.RecurringTrips.TripScheduleRules.ValidId(replaces)))
+                throw Invalid();
+
             return new CreateTripInstance(
                 root.GetProperty("serviceDate").GetString()!,
                 root.GetProperty("departureLocalTime").GetString()!,
@@ -89,7 +95,7 @@ public static class TripCreationJsonInput
                 new PublicationMoney(amountMinor, currency.GetString()!),
                 root.GetProperty("vehicleId").GetString()!,
                 pickupIds,
-                root.GetProperty("mode").GetString()!,
+                mode!,
                 replaces);
         }
         catch (JsonException) { throw Invalid(); }

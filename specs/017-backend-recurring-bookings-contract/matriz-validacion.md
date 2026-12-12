@@ -60,3 +60,19 @@ Todos los escenarios son NOT_RUN. No son pruebas ejecutadas ni autorización de 
 | REC-48 | Cancelacion o reprogramacion de salida | No disponible en PATCH candidato; politica pendiente | NOT_RUN |
 | REC-49 | Edicion de zona o geometria | 400; no mutacion hasta politica | NOT_RUN |
 | REC-50 | Mapping de IDs Room | Sin fusion entre cuentas ni IDs remotos artificiales | NOT_RUN |
+
+## M-05 — verificación experimental local, 2026-12-12
+
+Esta tabla registra el delta ratificado por Coordinación; no cambia el conteo ni el estado de REC-01…50 como matriz integral. Todas las pruebas usaron cuentas/recursos sintéticos y MongoDB 7 desechable en loopback (`rs0`, tmpfs). No es validación en Testing, Azure o Release.
+
+| ID M05 | Comprobación | Evidencia local | Resultado |
+|---|---|---|---|
+| M05-01 | PREPARED ligado al mismo titular/publicación, no visible ni reservable; replay conserva respuesta histórica | `TripCreationProductHttpTests.RescheduleCancelsOriginalAtomicallyAndActivatesReplacementWithoutTransferringBookings` | PASS_LOCAL |
+| M05-02 | Fallo transaccional inducido al grabar evento de cancelación no deja original ni reserva parcialmente cambiados; misma intención termina al retirar conflicto sintético | misma prueba; fixture de evento aislado | PASS_LOCAL |
+| M05-03 | RESCHEDULE cancela reservas activas, conserva snapshot aceptado e historial, no transfiere reservas | misma prueba | PASS_LOCAL |
+| M05-04 | ACTIVATE requiere original cancelada y vínculo; revalida conflicto; al fallar conserva PREPARED, permite nuevo intento y no reactiva original | `TripCreationProductHttpTests.ActivationRevalidatesConflictsAndCanRetryWithANewIntentOrDiscard` | PASS_LOCAL |
+| M05-05 | DISCARD solo cambia el reemplazo preparado y no altera el original | misma prueba | PASS_LOCAL |
+| M05-06 | Dos activaciones concurrentes producen una única transición; segunda recibe VERSION_CONFLICT | `TripCreationProductHttpTests.ConcurrentActivationHasOneWinnerAndNeverReactivatesTheOriginal` | PASS_LOCAL |
+| M05-07 | Recurring:EnableTripReschedule ausente mantiene PREPARED, ACTIVATE y RESCHEDULE cerrados, aun con otros flags de escritura activos en el fixture | `TripCreationProductHttpTests.RescheduleRemainsDisabledByDefaultEvenWhenOtherWriteGatesAreEnabled` | PASS_LOCAL |
+
+TRX unitarias: `Rutitas.Api/tests/Rutitas.UnitTests/TestResults/M05-unit-final.trx` (505/505). TRX HTTP focal: `Rutitas.Api/tests/Rutitas.IntegrationTests/TestResults/M05-http-final.trx` (8/8: 6 TripCreation y 2 RecurringWrites). Los resultados brutos de Visual Studio incluyen metadatos del equipo local y no se distribuyen; la matriz es el resumen sanitizado. REC-48 permanece NOT_RUN en su criterio integral histórico.

@@ -5,9 +5,9 @@ using Rutitas.Domain.Entities;
 
 namespace Rutitas.Application.RecurringTrips;
 
-// Candidate product contracts for the remaining recurring writes. The reschedule
-// commands (PREPARED/ACTIVATE/DISCARD and reason RESCHEDULE) are deliberately not
-// implemented: the protocol and booking transfer remain an open decision.
+// Candidate product contracts for recurring writes. Rescheduling is a separate,
+// default-off three-step protocol: create PREPARED, cancel the original with
+// RESCHEDULE, then ACTIVATE or DISCARD with a fresh idempotency intent per step.
 public sealed record TripEditFields(
     string? ServiceDate,
     string? DepartureLocalTime,
@@ -18,7 +18,7 @@ public sealed record TripEditFields(
     string? VehicleId,
     string[]? PickupPointIds);
 
-public sealed record TripEditRequest(long ExpectedVersion, TripEditFields Fields);
+public sealed record TripEditRequest(long ExpectedVersion, string Command, TripEditFields Fields);
 
 public sealed record TripCancelRequest(long ExpectedVersion, string ReasonCode,
     string? ReplacementTripInstanceId);
@@ -58,9 +58,13 @@ public static class RecurringMutationJsonInput
         var version = RequiredInt64(root, "expectedVersion");
         if (version is < 1 or > MaxVersion) throw Invalid();
         var command = RequiredString(root, "command");
-        if (command is not ("EDIT" or "ACTIVATE" or "DISCARD" or "PREPARE"))
-            throw Invalid();
-        if (command != "EDIT") throw new InvalidOperationException("RESCHEDULE_NOT_ENABLED");
+        if (command is "ACTIVATE" or "DISCARD")
+        {
+            if (!names.SetEquals(["expectedVersion", "command"])) throw Invalid();
+            return new TripEditRequest(version, command,
+                new TripEditFields(null, null, null, null, null, null, null, null));
+        }
+        if (command != "EDIT") throw Invalid();
         if (names.Count < 3) throw Invalid();
 
         ValidateDate(OptionalString(root, "serviceDate"));
@@ -106,7 +110,7 @@ public static class RecurringMutationJsonInput
                 throw Invalid();
         }
 
-        return new TripEditRequest(version,
+        return new TripEditRequest(version, command,
             new TripEditFields(OptionalString(root, "serviceDate"),
                 OptionalString(root, "departureLocalTime"), capacity, duration, wait, price,
                 vehicleId, pickups));
