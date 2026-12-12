@@ -60,7 +60,7 @@ public sealed class ContentModerationService
             sessionVersion,
             resourceId,
             contentVersion,
-            request);
+            request) with { PolicyVersion = _policy.CurrentVersion };
 
         if (!binding.IsValid())
         {
@@ -94,7 +94,7 @@ public sealed class ContentModerationService
             throw new TimeoutException(
                 "Moderation evaluation timed out.");
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not InvalidModerationProviderResultException)
         {
             throw new ModerationUnavailableException();
         }
@@ -112,7 +112,7 @@ public sealed class ContentModerationService
         var result = new ModerationResult(
             Guid.NewGuid(),
             decision,
-            ModerationPolicy.Version,
+            _policy.CurrentVersion,
             _clock.GetUtcNow());
 
         if (decision == ModerationDecision.Approved &&

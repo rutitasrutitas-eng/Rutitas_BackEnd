@@ -65,4 +65,19 @@ public sealed class ContentSafetyRuntimeTests
         Assert.True(runtime.Enabled);
         Assert.NotNull(runtime.Service);
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Runtime_UsesIndependentTextAndImageFlags(bool text, bool image)
+    {
+        var runtime = ContentSafetyRuntime.Create(
+            true, "Testing", "Mock", TimeProvider.System,
+            enableText: text, enableImage: image);
+
+        Assert.Equal(text, runtime.Service is not null);
+        Assert.Equal(image, runtime.ImageService is not null);
+        Assert.Equal(text || image, runtime.Enabled);
+    }
 }

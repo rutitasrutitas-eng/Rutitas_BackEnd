@@ -701,12 +701,12 @@ public sealed class MongoAccountDeletionExecutionRepository
             }
 
             // Unicamente el documento del titular.
-            var result = await _users.DeleteOneAsync(
+            var removed = await _users.FindOneAndDeleteAsync(
                 session,
                 TargetAccount(job, "deleting"),
                 cancellationToken: ct);
 
-            if (result.DeletedCount != 1)
+            if (removed is null)
             {
                 return await StopJobAsync(
                     session,
@@ -717,7 +717,11 @@ public sealed class MongoAccountDeletionExecutionRepository
                     ct);
             }
 
-            // El borrado y el checkpoint se confirman juntos.
+            await MongoPrivateProfilePhotoStore.EnqueueAsync(
+                MongoPrivateProfilePhotoStore.CleanupCollection(_database),
+                session, removed.ProfilePhoto, DateTime.UtcNow, ct);
+
+            // El borrado, la limpieza pendiente y el checkpoint se confirman juntos.
             await SaveJobAsync(
                 session,
                 lease,
