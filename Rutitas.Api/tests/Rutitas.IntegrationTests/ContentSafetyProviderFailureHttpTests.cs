@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Rutitas.Api.Services;
 using Rutitas.Application.Interfaces;
 using Rutitas.Application.Moderation;
+using Rutitas.Infrastructure.Moderation;
 using SkiaSharp;
 using Xunit;
 
@@ -16,6 +17,48 @@ namespace Rutitas.IntegrationTests;
 
 public sealed class ContentSafetyProviderFailureHttpTests
 {
+    [Theory]
+    [InlineData(false, true, 200)]
+    [InlineData(true, true, 200)]
+    [InlineData(false, false, 502)]
+    [InlineData(true, false, 502)]
+    public async Task AzureAdapterReturnsVersionedDecisionOrFailsClosed(bool image, bool valid, int expectedStatus)
+    {
+        using var factory = new TestApiFactory();
+        using var upstream = new HttpClient(new AzureHandler(valid));
+        using var app = ContentSafetyTextHttpTests.Configure(factory, true).WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ContentSafetyRuntime>();
+                services.AddSingleton(_ => ContentSafetyRuntime.Create(true, "Testing", "Azure", TimeProvider.System,
+                    azureProvider: () => new AzureContentSafetyProvider(upstream,
+                        "https://rutitas-test.cognitiveservices.azure.com", "2024-09-01",
+                        _ => Task.FromResult("synthetic-token"))));
+            }));
+        using var client = app.CreateClient();
+        await ContentSafetyTextHttpTests.Authenticate(client, factory);
+
+        using var response = image ? await SendImage(client) : await SendText(client);
+        Assert.Equal(expectedStatus, (int)response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        if (valid)
+            Assert.Equal(ModerationPolicy.AzureVersion, json.RootElement.GetProperty("policyVersion").GetString());
+        else
+            Assert.False(json.RootElement.TryGetProperty("decision", out _));
+    }
+
+    private sealed class AzureHandler(bool valid) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(valid
+                    ? """{"categoriesAnalysis":[{"category":"Hate","severity":0},{"category":"SelfHarm","severity":0},{"category":"Sexual","severity":0},{"category":"Violence","severity":4}]}"""
+                    : "{}")
+            });
+    }
+
     private static WebApplicationFactory<Program> Configure(
         TestApiFactory factory,
         string failure)

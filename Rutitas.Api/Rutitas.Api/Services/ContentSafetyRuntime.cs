@@ -26,14 +26,17 @@ public sealed class ContentSafetyRuntime
 
     public ImageModerationService? ImageService { get; }
 
-    public bool Enabled => Service is not null;
+    public bool Enabled => Service is not null || ImageService is not null;
 
     public static ContentSafetyRuntime Create(
         bool enabled,
         string environmentName,
         string? provider,
         TimeProvider clock,
-        IContentSafetyProvider? syntheticProvider = null)
+        IContentSafetyProvider? syntheticProvider = null,
+        bool? enableText = null,
+        bool? enableImage = null,
+        Func<IContentSafetyProvider>? azureProvider = null)
     {
         ArgumentNullException.ThrowIfNull(clock);
 
@@ -47,7 +50,9 @@ public sealed class ContentSafetyRuntime
                 "Synthetic provider override is restricted to Testing.");
         }
 
-        if (!enabled)
+        var textEnabled = enableText ?? enabled;
+        var imageEnabled = enableImage ?? enabled;
+        if (!textEnabled && !imageEnabled)
         {
             return new ContentSafetyRuntime(null);
         }
@@ -58,10 +63,11 @@ public sealed class ContentSafetyRuntime
                 StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "Content Safety Mock is restricted to Testing.");
+                "Candidate Content Safety is restricted to Testing.");
         }
 
-        if (provider is not null &&
+        var azure = provider == "Azure";
+        if (!azure && provider is not null &&
             !string.Equals(
                 provider,
                 "Mock",
@@ -78,24 +84,24 @@ public sealed class ContentSafetyRuntime
 
         var validator = new SkiaImageContentValidator();
 
-        var providerInstance =
-            syntheticProvider ??
-            new MockContentSafetyProvider(
-                ApprovedFixture.Value.Content);
+        var providerInstance = azure
+            ? azureProvider?.Invoke() ?? throw new InvalidOperationException("Azure Content Safety is not configured.")
+            : syntheticProvider ?? new MockContentSafetyProvider(ApprovedFixture.Value.Content);
+        var policy = new ModerationPolicy(azure ? ModerationPolicy.AzureVersion : ModerationPolicy.Version);
 
-        var service = new ContentModerationService(
+        var service = textEnabled ? new ContentModerationService(
             providerInstance,
-            new ModerationPolicy(),
+            policy,
             store,
             clock,
-            TimeSpan.FromSeconds(8));
+            TimeSpan.FromSeconds(8)) : null;
 
-        var imageService = new ImageModerationService(
+        var imageService = imageEnabled ? new ImageModerationService(
             validator,
             providerInstance,
-            new ModerationPolicy(),
+            policy,
             store,
-            clock);
+            clock) : null;
 
         return new ContentSafetyRuntime(
             service,

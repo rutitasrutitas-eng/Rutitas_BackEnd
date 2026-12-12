@@ -438,6 +438,8 @@ builder.Services.AddScoped<
     Rutitas.Api.Services.AccountDeletionAdmissionFilter>();
 
 Rutitas.Api.Maps.MapsRegistration.Add(builder.Services, builder.Configuration);
+Rutitas.Api.Services.ContentSafetyAzureRegistration.Add(builder.Services);
+Rutitas.Api.Services.ProfilePhotoRuntime.Add(builder.Services);
 
 builder.Services.AddSingleton<
     Rutitas.Api.Services.ContentSafetyRuntime>(sp =>
@@ -452,7 +454,10 @@ builder.Services.AddSingleton<
         configuration.GetValue<bool>("ContentSafety:Enabled"),
         environment.EnvironmentName,
         configuration["ContentSafety:Provider"],
-        sp.GetRequiredService<TimeProvider>());
+        sp.GetRequiredService<TimeProvider>(),
+        enableText: configuration.GetValue<bool?>("ContentSafety:EnableText"),
+        enableImage: configuration.GetValue<bool?>("ContentSafety:EnableImage"),
+        azureProvider: () => Rutitas.Api.Services.ContentSafetyAzureRegistration.Create(sp, configuration));
 });
 
 Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
@@ -640,6 +645,17 @@ app.Use(async (context, next) =>
 
     await next(context);
 });
+app.UseWhen(context => string.Equals(context.Request.Path.Value?.TrimEnd('/'),
+    "/api/v1/users/me/photo", StringComparison.OrdinalIgnoreCase), photos =>
+    photos.Use(async (context, next) =>
+    {
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Task.CompletedTask;
+        });
+        await next(context);
+    }));
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

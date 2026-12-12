@@ -1,8 +1,10 @@
 namespace Rutitas.Application.Moderation;
 
-public sealed class ModerationPolicy
+public sealed class ModerationPolicy(string version = ModerationPolicy.Version)
 {
     public const string Version = "mock-candidate-v1";
+    public const string AzureVersion = "azure-candidate-v1";
+    public string CurrentVersion { get; } = version;
 
     private static readonly ModerationCategory[] RequiredCategories =
         Enum.GetValues<ModerationCategory>();
