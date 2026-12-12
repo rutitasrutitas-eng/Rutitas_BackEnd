@@ -36,6 +36,18 @@ BsonClassMap.TryRegisterClassMap<Rutitas.Domain.Entities.Route>(cm =>
 
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 builder.Services.AddControllers();
+builder.Services.AddSingleton<MongoPublicationQueries>();
+builder.Services.AddSingleton<Rutitas.Api.Services.RecurringTripQueries>();
+builder.Services.AddSingleton<Rutitas.Infrastructure.Repositories.MongoVehicleEligibilityAuthority>();
+builder.Services.AddSingleton<Rutitas.Application.Interfaces.IVehicleEligibilityAuthority>(
+    sp => sp.GetRequiredService<Rutitas.Infrastructure.Repositories.MongoVehicleEligibilityAuthority>());
+builder.Services.AddSingleton<Rutitas.Application.Interfaces.IVehicleRegistry>(
+    sp => sp.GetRequiredService<Rutitas.Infrastructure.Repositories.MongoVehicleEligibilityAuthority>());
+builder.Services.AddSingleton<Rutitas.Api.Services.MongoRecurringTripWriteStore>();
+builder.Services.AddSingleton<Rutitas.Api.Services.MongoRecurringMutationStore>();
+builder.Services.AddSingleton<Rutitas.Api.Services.MongoIdempotencyCredentialStore>();
+builder.Services.AddSingleton<Rutitas.Api.Services.MongoIdempotencyRecoveryStore>();
+builder.Services.AddSingleton<Rutitas.Api.Services.IdempotencyRecoveryService>();
 builder.Services.AddOpenApi();
 
 // ========================================
@@ -115,6 +127,12 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<
     IRouteRepository,
     MongoRouteRepository>();
+
+// Autorizacion de escrituras recurrentes. Verifica cuenta activa y titularidad;
+// elegibilidad de conductor/vehiculo sigue pendiente de decision de producto.
+builder.Services.AddScoped<
+    IPublicationAuthority,
+    MongoPublicationAuthority>();
 
 builder.Services.AddScoped<
     IPasswordHasher<User>,
@@ -358,6 +376,22 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             }));
 
+    // C08 recovery: 30 consultas por minuto por cuenta autenticada.
+    options.AddPolicy("idempotency-recovery", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.Identity?.IsAuthenticated == true &&
+            context.User.FindFirst("sub") is { } subject
+                ? "user:" + subject.Value
+                : "ip:" + (context.Connection.RemoteIpAddress?
+                    .ToString() ?? "unknown"),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+
     options.RejectionStatusCode = 429;
 
     options.OnRejected = async (context, token) =>
@@ -403,7 +437,7 @@ builder.Services.AddSingleton<
 builder.Services.AddScoped<
     Rutitas.Api.Services.AccountDeletionAdmissionFilter>();
 
-Rutitas.Api.Maps.MapsRegistration.Add(builder.Services);
+Rutitas.Api.Maps.MapsRegistration.Add(builder.Services, builder.Configuration);
 
 builder.Services.AddSingleton<
     Rutitas.Api.Services.ContentSafetyRuntime>(sp =>
@@ -595,6 +629,17 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseRouting();
 Rutitas.Api.Maps.MapsRegistration.Use(app);
+// Authorization can return 401 before the profile action executes.
+app.Use(async (context, next) =>
+{
+    if (HttpMethods.IsGet(context.Request.Method) &&
+        string.Equals(context.Request.Path.Value?.TrimEnd('/'), "/api/v1/users/me", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+    }
+
+    await next(context);
+});
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

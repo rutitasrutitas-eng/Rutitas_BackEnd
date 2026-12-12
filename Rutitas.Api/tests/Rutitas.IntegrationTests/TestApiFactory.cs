@@ -51,6 +51,15 @@ public sealed class FakeUsers : IUserRepository
     public Task<User?> GetByIdAsync(string id,CancellationToken ct=default) => Task.FromResult(_users.Values.FirstOrDefault(x=>x.Id==id));
     public Task<User?> GetByEmailAsync(string email,CancellationToken ct=default) => Task.FromResult(_users.GetValueOrDefault(email));
     public Task CreateAsync(User user,CancellationToken ct=default){user.Id=Guid.NewGuid().ToString("N");_users[user.Email]=user;return Task.CompletedTask;}
+    // Test-only seam: simulates an administrative account provisioned outside the public
+    // registration flow. The driver-facing API never exposes role changes.
+    public bool SetRole(string email,string role)
+    {
+        var user=_users.GetValueOrDefault(email.Trim().ToLowerInvariant());
+        if(user is null) return false;
+        user.Role=role;
+        return true;
+    }
     public Task<User?> UpdateProfileAsync(string id,string? name,string? phone,bool updateName,bool updatePhone,CancellationToken ct=default)
     {
         var u=_users.Values.FirstOrDefault(x=>x.Id==id);

@@ -14,6 +14,8 @@ public sealed class MapsRuntime : IDisposable
 
     public bool Enabled { get; }
 
+    public string Provider { get; }
+
     public MapsRuntime(
         IConfiguration configuration,
         IHostEnvironment environment)
@@ -21,15 +23,20 @@ public sealed class MapsRuntime : IDisposable
         Enabled = configuration.GetValue(
             "Maps:Enabled", false);
 
-        var provider =
-            configuration["Maps:Provider"] ?? "Mock";
+        Provider = MapsProviders.Resolve(
+            configuration["Maps:Provider"]);
 
-        if (Enabled &&
-            (!environment.IsEnvironment("Testing") ||
-             provider != "Mock"))
+        if (Provider == MapsProviders.Mock &&
+            Enabled &&
+            !environment.IsEnvironment("Testing"))
         {
             throw new InvalidOperationException(
                 "Maps Mock requires Testing.");
+        }
+
+        if (Provider == MapsProviders.AzureMaps)
+        {
+            ReadAccountId(configuration);
         }
 
         var lookupLimit = ReadLimit(
@@ -65,6 +72,22 @@ public sealed class MapsRuntime : IDisposable
                                 StringComparison.Ordinal)
                             ? directionsLimit
                             : lookupLimit)));
+    }
+
+    public static Guid ReadAccountId(
+        IConfiguration configuration)
+    {
+        var value =
+            configuration["Maps:Azure:AccountId"];
+
+        if (!Guid.TryParse(value, out var accountId) ||
+            accountId == Guid.Empty)
+        {
+            throw new InvalidOperationException(
+                "Azure Maps account ID is required.");
+        }
+
+        return accountId;
     }
 
     private static int ReadLimit(

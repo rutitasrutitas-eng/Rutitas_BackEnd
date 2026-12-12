@@ -56,13 +56,39 @@ public sealed class MapsMockRuntimeTests
     }
 
     [Fact]
-    public void RealProvider_IsRejected()
+    public void RealProvider_WithoutAccount_IsRejected()
     {
         Assert.Throws<InvalidOperationException>(() =>
             new MapsRuntime(
                 Configuration(
                     ("Maps:Enabled", "true"),
                     ("Maps:Provider", "AzureMaps")),
+                new TestEnvironment()));
+    }
+
+    [Fact]
+    public void AzureMaps_WithAccount_IsAllowed()
+    {
+        using var runtime = new MapsRuntime(
+            Configuration(
+                ("Maps:Enabled", "true"),
+                ("Maps:Provider", "AzureMaps"),
+                ("Maps:Azure:AccountId",
+                    "bbbbbbbb-0000-4000-8000-000000000001")),
+            new TestEnvironment());
+
+        Assert.True(runtime.Enabled);
+        Assert.Equal("azure-maps", runtime.Provider);
+    }
+
+    [Fact]
+    public void UnknownProvider_IsRejected()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            new MapsRuntime(
+                Configuration(
+                    ("Maps:Enabled", "true"),
+                    ("Maps:Provider", "OtherMaps")),
                 new TestEnvironment()));
     }
 
@@ -76,6 +102,7 @@ public sealed class MapsMockRuntimeTests
             new TestEnvironment());
 
         Assert.True(runtime.Enabled);
+        Assert.Equal("mock", runtime.Provider);
     }
 
     [Theory]

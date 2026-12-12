@@ -172,3 +172,127 @@ Presupuesto adicional autorizado: 0 MXN.
 ## Corte técnico Backend · 2026-12-04
 
 Se documentaron las 497 pruebas de Backend en `e9967a75`, la validación de dos instancias en laboratorio y el catálogo Android `labInt05` contra INT04.7. El [corte y su matriz](docs/CORTE_BACKEND_2026-12-04.md) conservan el ambiente y la revisión de cada resultado.
+
+## Implementación de escrituras recurrentes v0.3 (2026-12-08)
+
+- Rama `feature/recurring-writes-product`, creada desde `feature/backend-audit-endpoints` (`8b466256e7cee7400f6c83becab6566df1490cfd`) e independiente de `main`. SHA de esta entrega: `fdab5f08f7a60946700f502f9945850cbc1880a0`.
+- Se reutilizó el trabajo previo de publicación mediante cherry-pick de `024e724` y `6cb0f91`, convertido en `4ed97b0` y `57bc426`.
+- Se añadieron las escrituras de producto `POST /api/v1/published-routes` y `PATCH /api/v1/published-routes/{publishedRouteId}` con JWT, autoridad de cuenta/titularidad, JSON estricto, idempotencia por recibo, conflicto de versión, transacción con `ReadConcern.Snapshot`/`WriteConcern.WMajority` y mapeo seguro de errores.
+- Las 6 lecturas recurrentes ya estaban en la base (`3bd4f13`, incluida en `8b46625`); no se presentan como trabajo nuevo.
+- Las 8 operaciones de producto están registradas pero **apagadas por defecto** mediante `Recurring:EnableReads=false` y `Recurring:EnableWrites=false`. Las 6 operaciones restantes siguen solo como laboratorio `[NonController]` en entorno `Testing`.
+- Compilación Release: 0 advertencias, 0 errores. Pruebas: Architecture 2/2, Contract 9/9, Integration 433/433, Security 26/26, Unit 357/357; total 827/827, 0 fallidas, 0 omitidas. TRX con SHA-256 en `test-results/`; la integración requirió serializar colecciones por memoria local (configuración solo en `bin/`, sin commit). Replica sets locales `rs0` (27018) y `rs000000000001` (27032), como CI.
+- Documentos de cierre: `docs/trazabilidad-recurrentes-v03.md` (matriz de las 14 operaciones) y `docs/informe-preguntas-profesor-backend.md` (respuestas y límites).
+- Bloqueos registrados para las 6 operaciones no productizadas: autoridad de vehículo/conductor y elegibilidad; política de ocurrencia/cancelación; autoridad de capacidad/saldo C08 y claves de firma; retención/rotación de idempotencia. Sin ratificación, no se exponen en producto.
+- El contrato v0.3 sigue candidato y con Gate SDD-1 **NO APROBADO**; no se declara implementación ratificada, publicada en Azure ni habilitada por defecto.
+- Se preservaron sin commit los cambios locales del usuario (`opencode.json`, `UsersController.cs`, `ApiFlowTests.cs`). No hubo push, merge, despliegue, llamadas a proveedores reales ni cambios de infraestructura.
+- Siguiente paso: obtener decisión humana sobre las 6 operaciones bloqueadas y autorización del contrato antes de cualquier exposición pública; luego, evidencia de CI por SHA y de Azure/TLS/réplicas/observabilidad/CD a cargo de Ulises.
+
+## Candidato de siete lecturas y reporte de Azure (2026-12-08, ampliacion)
+
+- Uli confirmo que `8b466256e7cee7400f6c83becab6566df1490cfd` esta desplegado en Azure Container Apps; la revision estaba saludable al acreditarse, antes del ultimo cambio de escalado. Configuracion actual: minimo 0, maximo 1 replica. Es un reporte humano; no se verifico desde este repositorio ni se modifico infraestructura.
+- Candidato de siete lecturas propuesto: `dff12a4f7e30b7f000a74a01316f97d6a9c95551`, comparado contra `8b46625`. Diff: 12 archivos, 1166 inserciones, 33 eliminaciones. El correctivo atomico no-store es `dff12a4` (2 archivos, 50 inserciones: middleware en `Program.cs` y pruebas en `ApiFlowTests`).
+- Composicion: el candidato incluye las escrituras de publicacion de `fdab5f0`, que viajan apagadas por defecto (`Recurring:EnableWrites=false`). Si se requiere un candidato sin codigo de escrituras, aplicar solo `dff12a4` sobre `8b46625`.
+- Evidencia focalizada: compilacion Release 0 advertencias/0 errores; `ApiFlowTests` 8/8 (no-store y sesion); `PublishedRoutesRuntimeHttpTests` 3/3 (siete lecturas y banderas); `WritesStayDisabledUnlessTheRuntimeOptsIn` 1/1. Total 12/12, 0 fallidas/omitidas. TRX en `test-results/siete-lecturas-dff12a4/` con SHA-256 registrados en `docs/candidato-siete-lecturas-dff12a4.md`.
+- Evidencia HTTP: con JWT, POST/PATCH de publicaciones devuelven 404 con escrituras apagadas; POST a rutas de salidas/reservas devuelve 405; cancelacion devuelve 404; sin JWT, 401. Las mutaciones recurrentes permanecen bloqueadas.
+- Los 8/8 acreditan el correctivo focalizado de no-store; no sustituyen la regresion completa. La regresion e integracion completas del candidato siguen pendientes.
+- Documentos actualizados: `docs/candidato-siete-lecturas-dff12a4.md` (nuevo), `docs/informe-preguntas-profesor-backend.md` y `docs/trazabilidad-recurrentes-v03.md`.
+- Sin push, sin merge, sin despliegue del candidato, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Escritura de viajes con autoridad de vehículo (2026-12-08, nuevo incremento)
+
+- Rama `feature/recurring-writes-vehicles`, creada desde `feature/recurring-writes-product` (`bc6025f`) e independiente de `main`. Commit de código y pruebas: `70038f1` (`feat(recurring): create trips against a server-side vehicle authority`).
+- Se productiza una escritura: `POST /api/v1/published-routes/{publishedRouteId}/trips`, guardada por `Recurring:EnableWrites` (404 con la bandera apagada, 401 sin JWT).
+- La elegibilidad del vehículo se resuelve en servidor contra la colección `vehicles`: propietario, `status=verified`, asientos 1..4 y capacidad solicitada no mayor a los asientos habilitados. El cliente solo envía `vehicleId`; no puede declarar marca, modelo, color ni asientos.
+- Se agregaron `VehicleEligibility` (dominio), `IVehicleEligibilityAuthority` (puerto), `MongoVehicleEligibilityAuthority` (adaptador candidato), `TripCreationJsonInput` (parser estricto), `MongoRecurringTripWriteStore` (transacción, recibos de idempotencia y guardas de conductor/vehículo) y las pruebas `VehicleEligibilityTests` (15) y `TripCreationProductHttpTests` (2).
+- Decisiones abiertas respetadas: el registro/revisión de vehículos de `005-conductores-documentos`, la elegibilidad del conductor y la reprogramación siguen pendientes. `mode` distinto de `SCHEDULED` devuelve `409 RESCHEDULE_NOT_ENABLED`; no se inventó transferencia de reservas.
+- Evidencia local: compilación Release 0 advertencias/0 errores; Architecture 2/2, Contract 9/9, Unit 372/372, Security 26/26, Integration 439/439; total **848/848**, 0 fallidas, 0 omitidas. TRX en `test-results/recurring-writes-vehicles-70038f1/`; SHA-256 en `docs/candidato-escrituras-vehiculos-70038f1.md`.
+- Inventario: runtime normal de 25 a **26** rutas; operaciones recurrentes de producto de 8 a **9/14**; probadas en ruta de producto **9/14**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
+- Se actualizaron `docs/trazabilidad-recurrentes-v03.md`, `docs/informe-preguntas-profesor-backend.md` y se creó `docs/candidato-escrituras-vehiculos-70038f1.md`.
+- Bloqueos que persisten: las cinco escrituras restantes y la emisión de claves de idempotencia (C08), el registro/revisión de vehículos, la reprogramación, la URL HTTPS de Azure Testing, el bundle `Rutitas_6567172_AzureTesting.bundle` ausente y la validación remota autenticada con Ulises. Gate SDD-1 **NO APROBADO**.
+- Sin push, sin merge, sin despliegue, sin Azure, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Registro y selector de vehículos del conductor (2026-12-08, nuevo incremento)
+
+- Rama `feature/recurring-writes-vehicles`. Commit de código y pruebas: `1fb8ac8` (`feat(vehicles): add driver registry, eligible selector and authorized accreditation`).
+- Se agregaron seis operaciones al runtime normal: `GET /api/v1/vehicles/me` (`scope=eligible|all`), `POST /api/v1/vehicles`, `PATCH /api/v1/vehicles/{vehicleId}`, `DELETE /api/v1/vehicles/{vehicleId}`, `GET /api/v1/admin/vehicles` y `PATCH /api/v1/admin/vehicles/{vehicleId}/accreditation`.
+- El propietario se toma del claim `sub`. El conductor solo declara `make`, `model`, `color` y `declaredPassengerSeats` (1..4); `status` y `enabledPassengerSeats` solo los fija la acreditación administrativa. Un cuerpo con esos campos devuelve `400 INVALID_REQUEST`.
+- En Testing, Ulises es el acreditador autorizado con rol `admin`; el registro público nunca crea administradores. La autorización se valida contra el claim `role` y la cuenta persistida.
+- `scope=eligible` devuelve solo vehículos propios `verified` con `vehicleId`, `make`, `model`, `color`, `enabledPassengerSeats`; la lista vacía es válida. La revocación es idempotente e inmediata: el selector queda vacío y una nueva programación devuelve `409 VEHICLE_NOT_ELIGIBLE`.
+- Banderas nuevas, independientes y por defecto `false`: `Vehicles:EnableReads`, `Vehicles:EnableWrites`, `Vehicles:EnableAccreditation`. Con la bandera apagada la ruta responde `404`; sin JWT, `401`; la superficie administrativa exige rol `admin` (`403` en caso contrario).
+- Se agregaron `VehicleRegistryRules`/`VehicleEligibility` (dominio), `VehicleContracts` con parser estricto, `IVehicleRegistry`, el adaptador Mongo de lectura/escritura y las pruebas `VehicleRegistryRulesTests` (36) y `VehicleRegistryProductHttpTests` (2).
+- Evidencia local: compilación Release 0 advertencias/0 errores; Architecture 2/2, Contract 9/9, Unit 408/408, Security 26/26, Integration 441/441; total **886/886**, 0 fallidas, 0 omitidas. TRX en `test-results/vehiculos-1fb8ac8/`; SHA-256 en `docs/candidato-vehiculos-1fb8ac8.md`.
+- Inventario: runtime normal de 26 a **32** rutas; operaciones recurrentes de producto **9/14**; probadas en ruta de producto **9/14**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
+- Documentos: `specs/018-vehiculos-conductor/spec.md`, `specs/018-vehiculos-conductor/openapi-vehiculos-candidate.yaml`, `docs/candidato-vehiculos-1fb8ac8.md` y actualización de `docs/trazabilidad-recurrentes-v03.md`.
+- Persisten: flujo documental de `005-conductores-documentos`, elegibilidad del conductor, retención/eliminación de datos del vehículo, las cinco escrituras recurrentes restantes, C08, reprogramación, URL HTTPS de Azure Testing, bundle ausente y validación remota con Ulises. Gate SDD-1 **NO APROBADO**.
+- Sin push, sin merge, sin despliegue, sin Azure, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Escrituras recurrentes restantes (2026-12-08, nuevo incremento)
+
+- Rama `feature/recurring-writes-vehicles`. Commit de codigo y pruebas: `de195a6` (`feat(recurring): add edit, cancel, booking and booking-cancel writes`).
+- Se productizan las cuatro escrituras restantes del contrato, cada una con bandera propia por defecto `false`: `PATCH /api/v1/trips/{tripInstanceId}` (`Recurring:EnableTripEdit`), `POST /api/v1/trips/{tripInstanceId}/cancel` (`Recurring:EnableTripCancel`), `POST /api/v1/trips/{tripInstanceId}/bookings` (`Recurring:EnableBookingCreate`) y `POST /api/v1/bookings/{bookingId}/cancel` (`Recurring:EnableBookingCancel`).
+- Reglas aplicadas: capacidad 1..4 sin exceder asientos habilitados, precio 0..10000 MXN, horizonte de 30 dias, duracion 5..240 min, espera 0..10 min, cierre de reservas 10 minutos antes de la salida; edicion condicionada por `expectedVersion` y sin reservas activas.
+- Cancelar viaje cierra la salida, cancela reservas activas y restituye capacidad exactamente una vez en la misma transaccion; cancelar reserva restituye asientos y registra evento. Ambas son idempotentes y conservan historial.
+- La reprogramacion sigue fuera de alcance: `ACTIVATE`/`PREPARE`/`DISCARD` y `reasonCode=RESCHEDULE` devuelven `409 RESCHEDULE_NOT_ENABLED`; no se adopto el comportamiento de laboratorio que cancela reservas.
+- Evidencia local: compilacion Release 0 advertencias/0 errores; Architecture 2/2, Contract 9/9, Unit 441/441, Security 26/26, Integration 443/443; total **921/921**, 0 fallidas, 0 omitidas. TRX en `test-results/recurrentes-writes-de195a6/`; SHA-256 en `docs/candidato-escrituras-recurrentes-de195a6.md`.
+- Inventario: runtime normal de 32 a **36** rutas; operaciones recurrentes de producto **13/14**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
+- Sin push, sin merge, sin despliegue, sin Azure, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Emision de credenciales C08 (2026-12-08, nuevo incremento)
+
+- Rama `feature/recurring-writes-vehicles`. Commit de codigo y pruebas: `f3162c3` (`feat(idempotency): issue and enforce server-side idempotency credentials`).
+- `POST /api/v1/idempotency/keys` pasa de laboratorio a producto guardado por JWT, rate limit y `Recurring:EnableIdempotencyIssue` (por defecto `false`).
+- Credencial opaca determinista `rt1.<hmac-sha256>` derivada con `Recurring:IdempotencyKeySecret` (minimo 32 caracteres, nunca versionado); solo se persiste su digesto. Mismos parametros reproducen la misma credencial y la misma admision; parametros distintos devuelven `409 IDEMPOTENCY_INTENT_CONFLICT`.
+- Admision de 24 horas sin renovacion automatica. Un resultado terminal registrado se reproduce sin repetir la mutacion aun pasada la admision; una mutacion nueva devuelve `409 IDEMPOTENCY_ADMISSION_EXPIRED`. La reutilizacion cruzada devuelve `409 IDEMPOTENCY_KEY_REUSED` y se verifica dentro de la transaccion de las siete escrituras.
+- Evidencia local: compilacion Release 0 advertencias/0 errores; Architecture 2/2, Contract 9/9, Unit 458/458, Security 26/26, Integration 445/445; total **940/940**, 0 fallidas, 0 omitidas. TRX en `test-results/recurrentes-c08-f3162c3/`; SHA-256 en `docs/candidato-c08-f3162c3.md`.
+- Inventario: runtime normal **37** rutas; operaciones recurrentes de producto **14/14**; C08 implementado **1/3** (las dos propuestas de recuperacion/reconciliacion siguen separadas y no ratificadas); habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
+- Pendientes: firma/rotacion/custodia del secreto, revocacion (sin ruta en el contrato), purga y busqueda durable mas alla de 7 dias, y decision de exigir emision de servidor para toda clave. Hoy las claves no registradas siguen admitiendose para no romper el contrato candidato.
+- Se actualizaron `docs/trazabilidad-recurrentes-v03.md` y se crearon `docs/candidato-escrituras-recurrentes-de195a6.md` y `docs/candidato-c08-f3162c3.md`.
+- Sin push, sin merge, sin despliegue, sin Azure, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Adaptador Azure Maps integrado (2026-12-08, nuevo incremento)
+
+- Rama `feature/recurring-writes-vehicles`. Commit de codigo y pruebas: `b996213` (`feat(maps): integrate Azure Maps adapter behind configuration`). Se reutilizo `a8780c4` sin cambios de comportamiento.
+- `Maps:Provider` selecciona `Mock` (solo Testing) o `AzureMaps`; un valor desconocido falla al iniciar. `Maps:Enabled` sigue en `false` por defecto. Azure exige `Maps:Azure:AccountId` y toma el token de `Maps:Azure:AccessToken` o `AZURE_MAPS_ACCESS_TOKEN`; no se versiona ningun secreto.
+- La busqueda ya no devuelve `provider: "mock"` fijo: devuelve el proveedor configurado (`mock` o `azure-maps`) y el OpenAPI candidato declara ese campo con enum.
+- `MapsOutputValidator` conserva las reglas estrictas del mock y valida respuestas Azure: textos acotados, pais, coordenadas, ruta `LineString` de 2 a 100000 puntos con origen y destino exactos y proveedor esperado; una respuesta incoherente devuelve `502`.
+- Pruebas nuevas: `AzureMapsProviderTests` (5) y `MapsAzureHttpTests` (4) con upstream controlado; las 104 pruebas de Maps quedan verdes. No se llamo a `atlas.microsoft.com` ni se crearon recursos o secretos.
+- Evidencia local: Architecture 2/2, Contract 9/9, Unit 463/463, Security 26/26, Integration 451/451; total **951/951**, 0 fallidas, 0 omitidas. TRX en `test-results/maps-azure-b996213/`; SHA-256 y detalle en `docs/candidato-azure-maps-b996213.md`.
+- Inventario: runtime normal **37** rutas (Maps ya existia); operaciones recurrentes **14/14**; C08 **1/3**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure con estas rutas **0**; llamadas reales a Azure Maps **0**.
+- Pendientes: AccountId/token Entra autorizado, RBAC y cuota, versiones upstream definitivas, licenciamiento/atribucion/cache, proveedor cartografico Android y ratificacion del contrato MAPS-001.
+- Sin push, sin merge, sin despliegue, sin Azure real, sin proveedores reales y sin cambios de infraestructura. Se preservo `opencode.json` sin commit.
+
+## Estado de proveedores restantes (2026-12-08, reporte)
+
+- Documento: `docs/estado-proveedores-restantes-b996213.md`, referido al codigo probado `b996213` y al cierre documental `ec7b1db`.
+- **Azure Maps:** adaptador implementado y probado con upstream controlado; proveedor real **no acreditado** (0 llamadas).
+- **Content Safety:** dos rutas (`/moderation/text`, `/moderation/image`) con `MockContentSafetyProvider`, apagadas por defecto y restringidas a Testing; proveedor real **no implementado ni acreditado**, contrato candidato y auditoria nativa pendiente.
+- **Recomendaciones:** `POST /api/v1/recommendations/routes` sigue siendo laboratorio aislado con fixture sintetico `ML04_PUBLIC_FIXTURE_V1`; **no** usa fuente definitiva, no tiene contrato de producto y carece de pruebas unitarias del motor.
+- **PUSH/FCM:** no hay contrato, proveedor, credenciales ni codigo. Se documentaron cinco propuestas no implementadas (registro/revocacion de dispositivo, bandeja, marcado de lectura y preferencias) y cinco eventos candidatos.
+- Bloqueos exactos: autorizacion/credencial Azure Content Safety y dictamen nativo; decision de fuente definitiva y contrato de recomendaciones; decision de proveedor PUSH/FCM, consentimiento y retencion.
+- Sin push, merge, despliegue, recursos Azure, secretos nuevos ni cambios de infraestructura. `opencode.json` se preservo sin commit.
+
+## Cierre documental del incremento (2026-12-08)
+
+- Commits documentales: `ec7b1db` (Azure Maps), `0183b49` (proveedores restantes) y `c812acf` (matriz consolidada de 14 operaciones, C08 y dos recuperaciones). Codigo probado: `b996213`.
+- `docs/trazabilidad-recurrentes-v03.md` seccion 13 deja la matriz vigente con bandera, implementacion, prueba y SHA por operacion; las dos propuestas de recuperacion/reconciliacion C08 quedan fuera de las 14 y sin ratificar.
+- Estado global sin cambios: runtime normal **37** rutas; 14/14 operaciones recurrentes en producto guardado y probadas; C08 **1/3**; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure con estas rutas **0**; proveedores reales acreditados **0**; llamadas reales a Azure Maps **0**.
+- Evidencia de las cinco suites en `test-results/maps-azure-b996213/`: Architecture 2, Contract 9, Unit 463, Security 26, Integration 451; total **951/951**, 0 fallidas, 0 omitidas. `test-results/` y `deliverables/` siguen sin versionar.
+- Gate SDD-1 **NO APROBADO**. `opencode.json` se preservo sin commit.
+
+## C08 recuperación R1/R2 (2026-12-09)
+
+- Rama `feature/c08-recovery-impl`. Commit de código y pruebas: `e01c92f` (`feat(idempotency): add C08 credential recovery and durable result query`).
+- Se añadieron dos lecturas de solo lectura con banderas independientes por defecto `false`: `GET /api/v1/idempotency/keys/{intentId}` (R1) y `GET /api/v1/idempotency/operations/{intentId}` (R2), con rate limit `idempotency-recovery` (30/min por `sub`).
+- R1 reproduce la credencial desde los parámetros persistidos y verifica el digesto; R2 lee el recibo terminal existente. Ninguna reemite, repite la mutación, altera capacidad ni extiende la admisión. Duplicados, digesto alterado, recibo ausente o mayor a 7 días fallan cerrados.
+- Se corrigió un defecto de laboratorio: los nombres de base de datos de prueba excedían 63 caracteres; no afectó código de producto.
+- Evidencia local en `test-results/c08-recovery-e01c92f/`: Architecture 2/2, Contract 9/9, Unit 478/478, Security 26/26, Integration 454/454; total **969/969**, 0 fallidas, 0 omitidas. SHA-256 en `docs/candidato-c08-recuperacion-e01c92f.md`.
+- Conteos: runtime normal **39** rutas; 14/14 recurrentes; C08 **3/3** candidatas; habilitadas por defecto **0**; ratificadas **0**; desplegadas en Azure **0**.
+- Gate SDD-1 **NO APROBADO**. Pendientes: nombres de DTO/estado, índice único `(account, environment, intentId)`, retención/purga y rotación/custodia del secreto.
+- Sin push, merge, despliegue, Azure, proveedores reales ni cambios de infraestructura. `opencode.json` se preservó sin commit.
+
+## Corrección de Gitleaks del PR #21 (2026-12-09)
+
+- El escaneo de historial `gitleaks git --redact=100 --exit-code 1` detectó 2 hallazgos `generic-api-key`, ambos la misma constante `Secret` sintética en las pruebas HTTP de idempotencia (`f3162c3`, `e01c92f`). La otra constante, `SyntheticPassword`, no fue marcada.
+- Se verificó que ambas son fixtures de pruebas en memoria: `Secret` se inyecta solo como configuración local de `TestApiFactory` y `SyntheticPassword` solo registra usuarios aleatorios `@example.test`; MongoDB es local (`127.0.0.1:27018/27032`). No hay copia en producción, configuración ni `main`; el secreto real de `Recurring:IdempotencyKeySecret` sigue sin versionarse.
+- Se añadieron dos excepciones puntuales por huella exacta en `.gitleaksignore`; la regla `generic-api-key` sigue activa y no se añadieron exclusiones globales. Escaneo posterior: 0 hallazgos en 115 commits.
+- Sin reescritura de historial, push, merge a `main` ni despliegue. `opencode.json`, `deliverables/` y `test-results/` quedaron fuera del commit.

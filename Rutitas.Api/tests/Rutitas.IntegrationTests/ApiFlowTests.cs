@@ -2,12 +2,51 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Rutitas.Domain.Entities;
 using Xunit;
 
 namespace Rutitas.IntegrationTests;
 
 public class ApiFlowTests
 {
+    [Theory]
+    [InlineData("driver")]
+    [InlineData("passenger")]
+    public async Task ProfileResponseDisallowsCaching(string role)
+    {
+        using var app = new TestApiFactory();
+        using var client = app.CreateClient();
+        const string password = "ValidPassword123!";
+        var user = new User { Email = $"{role}@example.com", DisplayName = role, Role = role };
+        user.PasswordHash = new PasswordHasher<User>().HashPassword(user, password);
+        await app.Users.CreateAsync(user);
+
+        using var login = await client.PostAsJsonAsync("/api/v1/auth/login", new { email = user.Email, password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        using var session = JsonDocument.Parse(await login.Content.ReadAsStringAsync());
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", session.RootElement.GetProperty("accessToken").GetString());
+
+        using var profile = await client.GetAsync("/api/v1/users/me");
+        Assert.Equal(HttpStatusCode.OK, profile.StatusCode);
+        Assert.True(profile.Headers.CacheControl?.NoStore);
+        using var body = JsonDocument.Parse(await profile.Content.ReadAsStringAsync());
+        Assert.Equal(role, body.RootElement.GetProperty("role").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/v1/users/me")]
+    [InlineData("/api/v1/users/me/")]
+    public async Task UnauthorizedProfileDisallowsCaching(string path)
+    {
+        using var app = new TestApiFactory();
+        using var client = app.CreateClient();
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
     private static async Task<string> SignIn(HttpClient client)
     {
         var register=await client.PostAsJsonAsync("/api/v1/auth/register",new {email="alumno@example.com", password="ValidPassword123!",displayName="Alumno"});

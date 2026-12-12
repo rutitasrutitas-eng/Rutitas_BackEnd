@@ -38,3 +38,11 @@ No equivale a la aprobacion formal de los gates.
 ## Resultado local Mock (2026-11-27)
 
 Consultar [matriz de verificacion local](evidencias/mock-2026-11-27/matriz-pruebas-mock-local.md) y [evidencia de regresion](evidencias/mock-2026-11-27/README.md). Esta actualizacion no ratifica el contrato, las tareas de Azure ni los gates oficiales. Conciliacion DaRa/Ame y publicacion pendientes.
+
+## Resultado local con adaptador Azure controlado (2026-12-08)
+
+Commit `b996213`, origen `a8780c4`. Las cuatro operaciones (`GET /maps/search`, `GET /maps/geocode`, `GET /maps/reverse-geocode`, `POST /maps/directions`) se ejercitaron contra un upstream simulado; no hubo llamada real a Azure Maps. Evidencia: `docs/candidato-azure-maps-b996213.md` y `test-results/maps-azure-b996213/`.
+
+- RF-01 a RF-04: cubiertos localmente con upstream controlado; RNF-01, RNF-04 a RNF-06 y RNF-08 conservan sus pruebas mock y se amplian al adaptador.
+- RNF-02 (identidad administrada) y RNF-09 (presupuesto) siguen sin verificacion real.
+- G3 avanza a implementacion local con pruebas; **no** se aprueba G4 ni G5. El contrato y los gates siguen sin ratificar.

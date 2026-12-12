@@ -50,8 +50,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [provider, items]
                 properties:
+                  provider:
+                    type: string
+                    enum: [mock, azure-maps]
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/Place' }

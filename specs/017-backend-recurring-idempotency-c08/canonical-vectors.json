@@ -1,0 +1,247 @@
+{
+  "profile": "rutitas-command-0.3-candidate",
+  "positive": [
+    {
+      "id": "create-publication",
+      "operation": "CREATE_PUBLICATION",
+      "resourceId": null,
+      "body": "{\"catalogRouteId\":null,\"origin\":{\"name\":\"Origen sintético\",\"lat\":19.500,\"lng\":-99.0},\"destination\":{\"name\":\"Destino sintético\",\"lat\":20,\"lng\":-99},\"recurring\":true,\"days\":[\"SUN\"],\"departureLocalTime\":\"08:00\",\"timeZoneId\":\"America/Mexico_City\",\"defaultCapacity\":4,\"defaultPricePerSeat\":{\"amountMinor\":1000,\"currency\":\"MXN\"},\"defaultOperationalDurationMinutes\":60,\"defaultWaitMinutes\":5,\"pickupPoints\":[{\"location\":{\"name\":\"Punto sintético\",\"lat\":19.5,\"lng\":-99},\"order\":0}]}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"POST\",\"operation\":\"CREATE_PUBLICATION\",\"path\":\"/api/v1/published-routes\",\"payload\":{\"catalogRouteId\":null,\"days\":[\"SUN\"],\"defaultCapacity\":4,\"defaultOperationalDurationMinutes\":60,\"defaultPricePerSeat\":{\"amountMinor\":1000,\"currency\":\"MXN\"},\"defaultWaitMinutes\":5,\"departureLocalTime\":\"08:00\",\"destination\":{\"lat\":20,\"lng\":-99,\"name\":\"Destino sintético\"},\"origin\":{\"lat\":19.5,\"lng\":-99,\"name\":\"Origen sintético\"},\"pickupPoints\":[{\"location\":{\"lat\":19.5,\"lng\":-99,\"name\":\"Punto sintético\"},\"order\":0}],\"recurring\":true,\"timeZoneId\":\"America/Mexico_City\"},\"resourceId\":null}",
+      "sha256": "47357426041d21aec416a73eb36b03b3f0687d3fb3a556f26e1a2bcd6a568750"
+    },
+    {
+      "id": "update-publication",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"expectedVersion\":1,\"defaultCapacity\":4}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"defaultCapacity\":4,\"expectedVersion\":1},\"resourceId\":\"pub-1\"}",
+      "sha256": "434c42624307de546c8120f711e32d46a8d0e8454118a2e095f412b6e04d9bf2"
+    },
+    {
+      "id": "create-trip",
+      "operation": "CREATE_TRIP",
+      "resourceId": "pub-1",
+      "body": "{\"departureLocalDate\":\"2026-12-03\"}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"POST\",\"operation\":\"CREATE_TRIP\",\"path\":\"/api/v1/published-routes/pub-1/trips\",\"payload\":{\"departureLocalDate\":\"2026-12-03\"},\"resourceId\":\"pub-1\"}",
+      "sha256": "a8d109877e149dee378bd2e621f988036ac089d96940b48c55d4d0bbe479ed33"
+    },
+    {
+      "id": "update-trip",
+      "operation": "UPDATE_TRIP",
+      "resourceId": "trip-1",
+      "body": "{\"expectedVersion\":2,\"capacity\":3}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_TRIP\",\"path\":\"/api/v1/trips/trip-1\",\"payload\":{\"capacity\":3,\"expectedVersion\":2},\"resourceId\":\"trip-1\"}",
+      "sha256": "1ae08afa6cdb983c67cf81298547ae1d0bb0816d62beadbd87e0f0977402f175"
+    },
+    {
+      "id": "create-booking",
+      "operation": "CREATE_BOOKING",
+      "resourceId": "trip-1",
+      "body": "{\"seats\":2,\"pickupPointId\":\"pickup-1\",\"acceptedConditionsVersion\":4}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"POST\",\"operation\":\"CREATE_BOOKING\",\"path\":\"/api/v1/trips/trip-1/bookings\",\"payload\":{\"acceptedConditionsVersion\":4,\"pickupPointId\":\"pickup-1\",\"seats\":2},\"resourceId\":\"trip-1\"}",
+      "sha256": "e0162256b28b188e7f47b70c7fa4858597b18a9e1722e4ce3ba0231c4b14a951"
+    },
+    {
+      "id": "cancel-booking",
+      "operation": "CANCEL_BOOKING",
+      "resourceId": "booking-1",
+      "body": null,
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"POST\",\"operation\":\"CANCEL_BOOKING\",\"path\":\"/api/v1/bookings/booking-1/cancel\",\"payload\":null,\"resourceId\":\"booking-1\"}",
+      "sha256": "5bd96e98a243924092d14fdb04a5141807f04d5e56338c11e7b88147374fcf0c"
+    },
+    {
+      "id": "cancel-trip",
+      "operation": "CANCEL_TRIP",
+      "resourceId": "trip-1",
+      "body": "{\"expectedVersion\":2,\"reasonCode\":\"OTHER\"}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"POST\",\"operation\":\"CANCEL_TRIP\",\"path\":\"/api/v1/trips/trip-1/cancel\",\"payload\":{\"expectedVersion\":2,\"reasonCode\":\"OTHER\"},\"resourceId\":\"trip-1\"}",
+      "sha256": "2ceb52004c070741dc1c6ec64c6942312392c6399c4ad0179b3427edbfe2e563"
+    },
+    {
+      "id": "reorder-booking",
+      "operation": "CREATE_BOOKING",
+      "resourceId": "trip-1",
+      "body": " { \"acceptedConditionsVersion\":4e0, \"pickupPointId\":\"pickup-1\", \"seats\":2.00 } ",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"POST\",\"operation\":\"CREATE_BOOKING\",\"path\":\"/api/v1/trips/trip-1/bookings\",\"payload\":{\"acceptedConditionsVersion\":4,\"pickupPointId\":\"pickup-1\",\"seats\":2},\"resourceId\":\"trip-1\"}",
+      "sha256": "e0162256b28b188e7f47b70c7fa4858597b18a9e1722e4ce3ba0231c4b14a951"
+    },
+    {
+      "id": "numeric-exact",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"a\":-0.00,\"b\":1e-3,\"c\":1200.0,\"d\":-1.20e2,\"e\":9007199254740991}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"a\":0,\"b\":0.001,\"c\":1200,\"d\":-120,\"e\":9007199254740991},\"resourceId\":\"pub-1\"}",
+      "sha256": "b6914d575c49633406a46881dc1547669e7f9658bba3dd2ea4eca4a258ac1321"
+    },
+    {
+      "id": "unicode-control",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"x\":\"\\u00e9\\n\\t\\u0000\\\"\\\\\\uD83D\\uDE80\"}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"x\":\"é\\u000a\\u0009\\u0000\\\"\\\\🚀\"},\"resourceId\":\"pub-1\"}",
+      "sha256": "4f28bb9dc9a0c82dd9fb8d9052c3896e57ec2609fe590eee6ff311bc58c288db"
+    },
+    {
+      "id": "unicode-order",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"\\uE000\":1,\"\\uD83D\\uDE80\":2,\"A\":3}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"A\":3,\"🚀\":2,\"\":1},\"resourceId\":\"pub-1\"}",
+      "sha256": "12387ef263bdc9304fe4d2afa6f07ca72bf67a84e822bfc73cd60f841b8c30bc"
+    },
+    {
+      "id": "null-present",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"x\":null}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"x\":null},\"resourceId\":\"pub-1\"}",
+      "sha256": "6ffa0a8aec671754bb54a1aa5fb843f976b4710aa605c07c807daf0465a7cb74"
+    },
+    {
+      "id": "null-absent",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{},\"resourceId\":\"pub-1\"}",
+      "sha256": "d38011f5b572061d98fa529da729f76f81ab1219a9d1aeb80a65c850540f86ce"
+    },
+    {
+      "id": "array-order-a",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"days\":[\"MON\",\"SUN\"]}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"days\":[\"MON\",\"SUN\"]},\"resourceId\":\"pub-1\"}",
+      "sha256": "7ba975f68386145f094dda0dd9b437b6f0dd35257172ca26d71d00a29c1eea16"
+    },
+    {
+      "id": "array-order-b",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"days\":[\"SUN\",\"MON\"]}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"days\":[\"SUN\",\"MON\"]},\"resourceId\":\"pub-1\"}",
+      "sha256": "7db8d1c9c7e2e5858d44ade18dafc9b4410f254d211a86de3d1c1e6eb68e0bc3"
+    },
+    {
+      "id": "different-resource",
+      "operation": "CREATE_BOOKING",
+      "resourceId": "trip-2",
+      "body": "{\"seats\":2,\"pickupPointId\":\"pickup-1\",\"acceptedConditionsVersion\":4}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"POST\",\"operation\":\"CREATE_BOOKING\",\"path\":\"/api/v1/trips/trip-2/bookings\",\"payload\":{\"acceptedConditionsVersion\":4,\"pickupPointId\":\"pickup-1\",\"seats\":2},\"resourceId\":\"trip-2\"}",
+      "sha256": "c09502e7632a9899527a7aae644f62b2ffa18c416511dec4b2370a60f9375155"
+    },
+    {
+      "id": "unicode-composed",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"x\":\"é\"}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"x\":\"é\"},\"resourceId\":\"pub-1\"}",
+      "sha256": "dd53e0108938e7219d3e99d164d0aa88a8fa702f4acf2a22d0f75e07aaed5024"
+    },
+    {
+      "id": "unicode-decomposed",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"x\":\"é\"}",
+      "canonical": "{\"contract\":\"0.3\",\"method\":\"PATCH\",\"operation\":\"UPDATE_PUBLICATION\",\"path\":\"/api/v1/published-routes/pub-1\",\"payload\":{\"x\":\"é\"},\"resourceId\":\"pub-1\"}",
+      "sha256": "1d07e4f80459aaa46f26169e2743ddb81a7beacb6ad9d8b2428ccb88e48da601"
+    }
+  ],
+  "negative": [
+    {
+      "id": "duplicate",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"a\":1,\"a\":2}"
+    },
+    {
+      "id": "escaped-duplicate",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"a\":1,\"\\u0061\":2}"
+    },
+    {
+      "id": "nested-duplicate",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"a\":{\"x\":1,\"x\":2}}"
+    },
+    {
+      "id": "array-root",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "[]"
+    },
+    {
+      "id": "trailing",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{}{}"
+    },
+    {
+      "id": "trailing-comma",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"a\":1,}"
+    },
+    {
+      "id": "comment",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{/*x*/}"
+    },
+    {
+      "id": "unpaired",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"a\":\"\\uD800\"}"
+    },
+    {
+      "id": "exponent",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"a\":1e129}"
+    },
+    {
+      "id": "too-many-digits",
+      "operation": "UPDATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{\"a\":999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}"
+    },
+    {
+      "id": "body-on-cancel",
+      "operation": "CANCEL_BOOKING",
+      "resourceId": "booking-1",
+      "body": "{}"
+    },
+    {
+      "id": "missing-body",
+      "operation": "CREATE_PUBLICATION",
+      "resourceId": null,
+      "body": null
+    },
+    {
+      "id": "bad-resource",
+      "operation": "CREATE_BOOKING",
+      "resourceId": "trip/1",
+      "body": "{}"
+    },
+    {
+      "id": "missing-resource",
+      "operation": "UPDATE_TRIP",
+      "resourceId": null,
+      "body": "{}"
+    },
+    {
+      "id": "unexpected-resource",
+      "operation": "CREATE_PUBLICATION",
+      "resourceId": "pub-1",
+      "body": "{}"
+    },
+    {
+      "id": "unknown-op",
+      "operation": "OTHER",
+      "resourceId": "pub-1",
+      "body": "{}"
+    }
+  ]
+}

@@ -1,0 +1,348 @@
+openapi: 3.1.0
+info:
+  title: Rutitas Backend — Vehículos del conductor (candidato)
+  version: 0.1.0-candidate
+  summary: Contrato candidato del registro y selector de vehículos. No ratificado; Gate SDD-1 NO APROBADO.
+  description: |
+    Superficie candidata implementada en el commit `1fb8ac8` de la rama
+    `feature/recurring-writes-vehicles`. Las tres banderas
+    (`Vehicles:EnableReads`, `Vehicles:EnableWrites`,
+    `Vehicles:EnableAccreditation`) están apagadas por defecto; con la bandera
+    apagada la ruta responde `404` con `code=NOT_FOUND`. Todas las respuestas
+    llevan `Cache-Control: no-store`.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Vehiculos
+    description: Superficie del conductor autenticado.
+  - name: Administracion
+    description: Superficie restringida al rol `admin` (acreditador designado en Testing).
+
+paths:
+  /vehicles/me:
+    get:
+      tags: [Vehiculos]
+      operationId: listMyVehiclesCandidate
+      summary: Lista los vehículos del conductor autenticado
+      parameters:
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [eligible, all]
+            default: eligible
+          description: |
+            `eligible` devuelve la proyección pública de los vehículos propios
+            con `status=verified`. `all` devuelve los vehículos propios con sus
+            campos de estado y versión. Una lista vacía es válida.
+      responses:
+        '200':
+          description: Lista de vehículos del actor.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    additionalProperties: false
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/VehiclePublic' }
+                  - type: object
+                    additionalProperties: false
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/OwnedVehicle' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/FlagDisabled' }
+
+  /vehicles:
+    post:
+      tags: [Vehiculos]
+      operationId: registerVehicleCandidate
+      summary: Registra un vehículo declarado por el conductor
+      description: |
+        El propietario se toma del claim `sub`. El cuerpo solo admite datos
+        declarados; `status` y `enabledPassengerSeats` no se aceptan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterVehicleRequest' }
+      responses:
+        '201':
+          description: Vehículo registrado en `pending_review`.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnedVehicle' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/FlagDisabled' }
+
+  /vehicles/{vehicleId}:
+    patch:
+      tags: [Vehiculos]
+      operationId: updateVehicleCandidate
+      summary: Corrige datos declarados mientras el vehículo es editable
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateVehicleRequest' }
+      responses:
+        '200':
+          description: Vehículo actualizado y devuelto a `pending_review`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnedVehicle' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/FlagOrOwnerNotFound' }
+        '409':
+          description: Versión obsoleta o estado no editable.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+              examples:
+                version:
+                  value: { type: about:blank, title: Vehicle request unavailable, status: 409, traceId: 0HN, code: VERSION_CONFLICT }
+                notEditable:
+                  value: { type: about:blank, title: Vehicle request unavailable, status: 409, traceId: 0HN, code: VEHICLE_NOT_EDITABLE }
+    delete:
+      tags: [Vehiculos]
+      operationId: revokeVehicleCandidate
+      summary: Revoca el vehículo del conductor
+      description: Idempotente. Un vehículo ya `inactive` devuelve su estado actual.
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+      responses:
+        '200':
+          description: Vehículo `inactive`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OwnedVehicle' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/FlagOrOwnerNotFound' }
+
+  /admin/vehicles:
+    get:
+      tags: [Administracion]
+      operationId: listVehiclesForReviewCandidate
+      summary: Lista vehículos para revisión
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending_review, verified, rejected, inactive]
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Página de vehículos.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, page, pageSize, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AdminVehicle' }
+                  page: { type: integer, minimum: 1 }
+                  pageSize: { type: integer, minimum: 1, maximum: 100 }
+                  total: { type: integer, minimum: 0 }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/FlagDisabled' }
+
+  /admin/vehicles/{vehicleId}/accreditation:
+    patch:
+      tags: [Administracion]
+      operationId: accreditVehicleCandidate
+      summary: Acredita, rechaza o desactiva un vehículo
+      description: |
+        Solo el rol `admin`. Con `status=verified` se exige
+        `enabledPassengerSeats` (1..4 y ≤ asientos declarados).
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccreditationRequest' }
+      responses:
+        '200':
+          description: Vehículo revisado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminVehicle' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/FlagDisabled' }
+        '409':
+          description: Versión obsoleta, transición no permitida o asientos inválidos.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    VehicleId:
+      name: vehicleId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+
+  schemas:
+    VehiclePublic:
+      type: object
+      additionalProperties: false
+      required: [vehicleId, make, model, color, enabledPassengerSeats]
+      properties:
+        vehicleId: { type: string }
+        make: { type: string, minLength: 1, maxLength: 80 }
+        model: { type: string, minLength: 1, maxLength: 80 }
+        color: { type: string, minLength: 1, maxLength: 60 }
+        enabledPassengerSeats: { type: integer, minimum: 1, maximum: 4 }
+
+    OwnedVehicle:
+      type: object
+      additionalProperties: false
+      required:
+        [vehicleId, make, model, color, declaredPassengerSeats,
+         enabledPassengerSeats, status, version]
+      properties:
+        vehicleId: { type: string }
+        make: { type: string, minLength: 1, maxLength: 80 }
+        model: { type: string, minLength: 1, maxLength: 80 }
+        color: { type: string, minLength: 1, maxLength: 60 }
+        declaredPassengerSeats: { type: integer, minimum: 1, maximum: 4 }
+        enabledPassengerSeats: { type: integer, minimum: 0, maximum: 4 }
+        status:
+          type: string
+          enum: [pending_review, verified, rejected, inactive]
+        version: { type: integer, format: int64, minimum: 1 }
+
+    AdminVehicle:
+      allOf:
+        - $ref: '#/components/schemas/OwnedVehicle'
+        - type: object
+          additionalProperties: false
+          required: [ownerUserId]
+          properties:
+            ownerUserId: { type: string }
+
+    RegisterVehicleRequest:
+      type: object
+      additionalProperties: false
+      required: [make, model, color, declaredPassengerSeats]
+      properties:
+        make: { type: string, minLength: 1, maxLength: 80 }
+        model: { type: string, minLength: 1, maxLength: 80 }
+        color: { type: string, minLength: 1, maxLength: 60 }
+        declaredPassengerSeats: { type: integer, minimum: 1, maximum: 4 }
+
+    UpdateVehicleRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      minProperties: 2
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        make: { type: string, minLength: 1, maxLength: 80 }
+        model: { type: string, minLength: 1, maxLength: 80 }
+        color: { type: string, minLength: 1, maxLength: 60 }
+        declaredPassengerSeats: { type: integer, minimum: 1, maximum: 4 }
+
+    AccreditationRequest:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, status]
+      properties:
+        expectedVersion: { type: integer, format: int64, minimum: 1 }
+        status:
+          type: string
+          enum: [verified, rejected, inactive]
+        enabledPassengerSeats:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: Obligatorio cuando `status=verified`.
+        reviewNote: { type: string, maxLength: 500 }
+      if:
+        properties:
+          status: { const: verified }
+      then:
+        required: [enabledPassengerSeats]
+
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, traceId, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        traceId: { type: string }
+        code: { type: string }
+
+  responses:
+    InvalidRequest:
+      description: Petición inválida.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { type: about:blank, title: Vehicle request unavailable, status: 400, traceId: 0HN, code: INVALID_REQUEST }
+    Unauthenticated:
+      description: JWT ausente o cuenta no activa.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: Cuenta sin rol `admin`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { type: about:blank, title: Vehicle review unavailable, status: 403, traceId: 0HN, code: FORBIDDEN }
+    FlagDisabled:
+      description: Bandera apagada.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { type: about:blank, title: Vehicle request unavailable, status: 404, traceId: 0HN, code: NOT_FOUND }
+    FlagOrOwnerNotFound:
+      description: Bandera apagada, vehículo inexistente o de otro dueño.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { type: about:blank, title: Vehicle request unavailable, status: 404, traceId: 0HN, code: NOT_FOUND }

@@ -840,6 +840,107 @@ paths:
           $ref: '#/components/responses/Error500'
         '503':
           $ref: '#/components/responses/Error503'
+  /idempotency/keys/{intentId}:
+    get:
+      operationId: recoverIdempotencyKeyCandidate
+      summary: Recuperar la credencial emitida para una intención (C08-R1)
+      tags:
+      - Idempotency
+      description: >-
+        Propuesta no ratificada y deshabilitada por defecto (`Recurring:EnableIdempotencyKeyRecovery`).
+        JWT vigente; sólo lectura. No crea intención, no reemite ni rota credencial, no repite la mutación, no amplía
+        capacidad y no extiende admisión. Devuelve la misma credencial y la ventana original sólo si las entradas
+        persistidas reproducen el digest; informa la admisión ya vencida sin renovarla. Intención de otra cuenta o
+        inexistente: 404. Documento incoherente o secreto rotado: 409 `IDEMPOTENCY_CREDENTIAL_UNAVAILABLE`. Más de un
+        documento para (cuenta, entorno, intentId): 409 `IDEMPOTENCY_INTENT_AMBIGUOUS`. La credencial nunca viaja en la
+        URL ni se registra en logs.
+      x-status: PROPOSED_UNRATIFIED
+      x-default: disabled
+      x-idempotency-recovery: KEY
+      parameters:
+      - name: intentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Credencial emitida reproducida desde su digest persistido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdempotencyIssueResult'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /idempotency/operations/{intentId}:
+    get:
+      operationId: queryIdempotencyOperationResultCandidate
+      summary: Consultar el resultado terminal persistido de una intención (C08-R2)
+      tags:
+      - Idempotency
+      description: >-
+        Propuesta no ratificada y deshabilitada por defecto (`Recurring:EnableIdempotencyResultQuery`).
+        JWT vigente; sólo lectura sobre los recibos terminales ya grabados por las escrituras. No repite la mutación, no
+        modifica reservas ni capacidad y no reemite credenciales. `COMPLETED` indica resultado terminal 2xx grabado;
+        `REJECTED`, un rechazo de negocio terminal 4xx grabado; `UNRESOLVED` significa que no existe recibo terminal y no
+        prueba ejecución ni ausencia de ejecución. Sin recibo: 409 `IDEMPOTENCY_RESULT_UNRESOLVED`. Recibo fuera de la
+        ventana de siete días: 409 `IDEMPOTENCY_RESULT_UNAVAILABLE`. Documento incoherente o secreto rotado: 409
+        `IDEMPOTENCY_CREDENTIAL_UNAVAILABLE`. Más de un documento para (cuenta, entorno, intentId): 409
+        `IDEMPOTENCY_INTENT_AMBIGUOUS`. Intención de otra cuenta o inexistente: 404.
+      x-status: PROPOSED_UNRATIFIED
+      x-default: disabled
+      x-idempotency-recovery: RESULT
+      parameters:
+      - name: intentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Resultado terminal duradero de la intención
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdempotencyOperationResult'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '429':
+          $ref: '#/components/responses/Error429'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '503':
+          $ref: '#/components/responses/Error503'
 components:
   securitySchemes:
     bearerAuth:
@@ -1338,6 +1439,9 @@ components:
           - VEHICLE_NOT_ELIGIBLE
           - IDEMPOTENCY_KEY_EXPIRED
           - IDEMPOTENCY_RESULT_UNAVAILABLE
+          - IDEMPOTENCY_RESULT_UNRESOLVED
+          - IDEMPOTENCY_INTENT_AMBIGUOUS
+          - IDEMPOTENCY_CREDENTIAL_UNAVAILABLE
           - RESULT_UNKNOWN
           - REPLACEMENT_NOT_ACTIVATABLE
           - REPLACEMENT_ALREADY_OPEN
@@ -1411,6 +1515,9 @@ components:
               - VEHICLE_NOT_ELIGIBLE
               - IDEMPOTENCY_KEY_EXPIRED
               - IDEMPOTENCY_RESULT_UNAVAILABLE
+              - IDEMPOTENCY_RESULT_UNRESOLVED
+              - IDEMPOTENCY_INTENT_AMBIGUOUS
+              - IDEMPOTENCY_CREDENTIAL_UNAVAILABLE
               - RESULT_UNKNOWN
               - REPLACEMENT_NOT_ACTIVATABLE
               - REPLACEMENT_ALREADY_OPEN
@@ -2388,6 +2495,72 @@ components:
       - idempotencyKey
       - issuedAtUtc
       - admissionExpiresAtUtc
+    IdempotencyOperationResult:
+      type: object
+      additionalProperties: false
+      description: Resultado terminal duradero ya grabado por la escritura. Los nombres de estados y del DTO son
+        propuesta candidata pendiente de ratificación (C08-R2).
+      properties:
+        intentId:
+          type: string
+          format: uuid
+        operation:
+          type: string
+          enum:
+          - CREATE_PUBLICATION
+          - UPDATE_PUBLICATION
+          - CREATE_TRIP
+          - UPDATE_TRIP
+          - CREATE_BOOKING
+          - CANCEL_BOOKING
+          - CANCEL_TRIP
+        resourceId:
+          type:
+          - string
+          - 'null'
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        state:
+          type: string
+          enum:
+          - COMPLETED
+          - REJECTED
+          - UNRESOLVED
+          description: COMPLETED y REJECTED sólo describen resultados terminales grabados; UNRESOLVED no prueba
+            ejecución ni ausencia de ejecución.
+        status:
+          type: integer
+          minimum: 200
+          maximum: 599
+          description: Código HTTP terminal registrado por la escritura.
+        code:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        recordedAtUtc:
+          type: string
+          format: date-time
+        publicationId:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        tripInstanceId:
+          type:
+          - string
+          - 'null'
+          maxLength: 64
+        result:
+          type:
+          - object
+          - 'null'
+          description: Carga ya registrada por la escritura, sin recalcular el estado actual del recurso.
+      required:
+      - intentId
+      - operation
+      - state
+      - status
+      - recordedAtUtc
   responses:
     Error400:
       description: Datos inválidos
