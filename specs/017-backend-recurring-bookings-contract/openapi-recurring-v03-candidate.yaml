@@ -2,15 +2,22 @@ openapi: 3.1.0
 info:
   title: Rutitas — Salidas y reservas recurrentes (candidato)
   version: 0.3.0-candidate
-  description: Candidato documental de 14 operaciones. Implementaciones locales candidatas no conectadas ni desplegadas. DEC-01 a DEC-10
-    y autorizaciones modulares; decisiones tecnicas pendientes segun matriz. No sustituye v0.2. Coordinacion ratifico
-    el 2026-12-12 unicamente la semantica por fases M-05 descrita en x-coordination-ratifications; no ratifica el resto
-    de decisiones, Gate SDD-1, habilitacion conectada ni Release.
+  description: >-
+    Este documento lista 14 operaciones del candidato recurrente v0.3 y, separadamente,
+    dos operaciones propuestas de recuperación C08 (16 operationId en total). La implementación
+    M-05 opción B existe solo como candidata experimental local; no está conectada ni desplegada.
+    Las decisiones técnicas pendientes siguen en la matriz; este contrato no sustituye v0.2.
+    Coordinación ratificó el 2026-12-12 únicamente la semántica por fases M-05 indicada abajo;
+    no ratifica el resto de decisiones, Gate SDD-1, habilitación conectada ni Release.
 servers:
 - url: /api/v1
   description: Prefijo propuesto, no servidor disponible.
 x-status: CANDIDATE_LOCAL_IMPLEMENTATION_NOT_DEPLOYED
 x-baseline: ffe93e73381a556ba0ffff48172599fbfd4f51ce
+x-operation-inventory:
+  recurring-v0.3-candidate: 14
+  c08-recovery-proposals: 2
+  total-operation-ids: 16
 x-coordination-ratifications:
 - id: M-05-OPTION-B
   date: '2026-12-12'
@@ -229,8 +236,10 @@ paths:
         horizon, unique occurrence, authorized vehicle and 15-minute margin with either same driver or vehicle.
         SCHEDULED creates a normal departure. PREPARED requires replacesTripInstanceId linking a future SCHEDULED
         trip of the same owner and publication; it is owner-only, not publicly visible and never bookable. Its create
-        intent has an immutable historical PREPARED response. No automatic generation. M-05 is local experimental
-        behavior only; Recurring:EnableTripReschedule defaults false.
+        intent has an immutable historical PREPARED response. No automatic generation. For M-05, this flag gates
+        only PREPARED creation and the reschedule lifecycle; ordinary SCHEDULED creation remains governed by its
+        existing ordinary-write gates. M-05 is local experimental behavior only; Recurring:EnableTripReschedule
+        defaults false.
       x-feature-flag: Recurring:EnableTripReschedule
       parameters:
       - name: publishedRouteId
@@ -344,8 +353,9 @@ paths:
         PREPARED replacement after definitive RESCHEDULE cancellation, then revalidates availability, capacity, vehicle,
         driver and temporal conflicts under guards. Failure leaves PREPARED and may be retried idempotently after a
         new confirmed intent; the cancelled original is never reactivated. DISCARD applies only to PREPARED and never
-        reverses original cancellation. No booking transfer. M-05 local experimental behavior only; feature flag defaults
-        false.
+        reverses original cancellation. No booking transfer. The reschedule flag applies to ACTIVATE and DISCARD
+        commands only; ordinary EDIT remains governed by its existing edit flag and is not disabled by the
+        reschedule flag. M-05 local experimental behavior only; feature flag defaults false.
       x-feature-flag: Recurring:EnableTripReschedule
       parameters:
       - name: tripInstanceId
@@ -756,7 +766,9 @@ paths:
         transaction, cancel the original and all active bookings, preserve accepted-condition snapshots and booking
         history, and bind the original to the replacement. No bookings are transferred. This is a separate stage from
         ACTIVATE; a transaction failure leaves original and bookings unchanged. The replacement remains PREPARED until
-        ACTIVATE succeeds. Owner only and before departure. M-05 local experimental behavior only; flag defaults false.
+        ACTIVATE succeeds. Owner only and before departure. The reschedule flag applies only when reasonCode is
+        RESCHEDULE; ordinary cancellation reasons remain governed by the ordinary cancellation flag. M-05 local
+        experimental behavior only; flag defaults false.
       x-feature-flag: Recurring:EnableTripReschedule
       parameters:
       - name: tripInstanceId
