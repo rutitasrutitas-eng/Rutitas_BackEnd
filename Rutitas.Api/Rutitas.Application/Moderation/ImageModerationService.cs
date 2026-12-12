@@ -67,7 +67,7 @@ public sealed class ImageModerationService(
                 contentVersion,
                 request.Context,
                 Convert.ToHexString(combinedHash),
-                ModerationPolicy.Version);
+                policy.CurrentVersion);
 
             if (!binding.IsValid())
             {
@@ -92,7 +92,7 @@ public sealed class ImageModerationService(
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not InvalidModerationProviderResultException)
             {
                 throw new ModerationUnavailableException();
             }
@@ -104,7 +104,8 @@ public sealed class ImageModerationService(
 
             // A favorable provider result alone is insufficient.
             // Only the exact original synthetic fixture is eligible.
-            if (decision == ModerationDecision.Approved &&
+            if (policy.CurrentVersion == ModerationPolicy.Version &&
+                decision == ModerationDecision.Approved &&
                 !SyntheticImageFixture.IsExactApprovedFixture(
                     original,
                     request.ContentType))
@@ -115,7 +116,7 @@ public sealed class ImageModerationService(
             var result = new ModerationResult(
                 Guid.NewGuid(),
                 decision,
-                ModerationPolicy.Version,
+                policy.CurrentVersion,
                 clock.GetUtcNow());
 
             if (decision == ModerationDecision.Approved &&

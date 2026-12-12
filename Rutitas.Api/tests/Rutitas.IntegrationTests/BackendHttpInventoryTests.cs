@@ -13,6 +13,7 @@ public sealed class BackendHttpInventoryTests
         "POST api/v1/auth/register", "POST api/v1/auth/login", "POST api/v1/auth/logout",
         "GET api/v1/users/me", "PATCH api/v1/users/me", "GET api/v1/routes", "GET api/v1/routes/{id}",
         "DELETE api/v1/users/me", "GET api/v1/users/me/deletion",
+        "PUT api/v1/users/me/photo", "GET api/v1/users/me/photo", "DELETE api/v1/users/me/photo",
         "POST api/v1/auth/deletion/recovery", "POST api/v1/users/me/deletion/cancel",
         "GET api/v1/maps/search", "GET api/v1/maps/geocode", "GET api/v1/maps/reverse-geocode",
         "POST api/v1/maps/directions", "POST api/v1/moderation/text", "POST api/v1/moderation/image",
