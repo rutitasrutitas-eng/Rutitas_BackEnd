@@ -31,17 +31,24 @@ public sealed class ProfilePhotoRuntime(
             var provider = configuration["ContentSafety:Provider"] ?? "Mock";
             var useMock = string.Equals(provider, "Mock", StringComparison.OrdinalIgnoreCase);
 
+            // Academic local host: private photo bytes in a local folder (Testing only).
+            var localStore = configuration["ProfilePhotos:LocalStore"];
+            var useLocal = !string.IsNullOrWhiteSpace(localStore);
+
             var clientId = configuration["ProfilePhotos:Azure:ClientId"];
-            if (!useMock && string.IsNullOrWhiteSpace(clientId))
+            if (!useMock && !useLocal && string.IsNullOrWhiteSpace(clientId))
                 throw new InvalidOperationException("Private profile photo storage requires a managed identity client ID.");
 
             var endpoint = configuration["ProfilePhotos:Azure:Endpoint"] ?? "https://synthetic.blob.core.windows.net/";
             var container = configuration["ProfilePhotos:Azure:Container"] ?? "profile-photos-testing";
 
-            Func<CancellationToken, Task<string>> tokenSource = useMock
+            Func<CancellationToken, Task<string>> tokenSource = useMock || useLocal
                 ? _ => Task.FromResult("synthetic-token")
                 : ContentSafetyAzureRegistration.CreateTokenSource(clients, clientId!, "https://storage.azure.com/");
-            var blobs = new AzurePrivatePhotoBlobs(clients.CreateClient("ProfilePhotos.Blob"), endpoint, container, tokenSource);
+            var blobHttp = useLocal
+                ? new HttpClient(new LocalPrivatePhotoHandler(localStore!)) { Timeout = TimeSpan.FromSeconds(15) }
+                : clients.CreateClient("ProfilePhotos.Blob");
+            var blobs = new AzurePrivatePhotoBlobs(blobHttp, endpoint, container, tokenSource);
             var store = new MongoPrivateProfilePhotoStore(sp.GetRequiredService<IMongoDatabase>(), blobs,
                 sp.GetRequiredService<TimeProvider>());
             ProfilePhotoUploadService? upload = null;
