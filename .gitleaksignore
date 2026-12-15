@@ -1,2 +1,14 @@
 e01c92fb044cc3e97a540e867d15999cdad9d3af:Rutitas.Api/tests/Rutitas.IntegrationTests/IdempotencyRecoveryProductHttpTests.cs:generic-api-key:19
 f3162c378e0800880e801fd7d362c5de5caf41e8:Rutitas.Api/tests/Rutitas.IntegrationTests/IdempotencyKeysProductHttpTests.cs:generic-api-key:18
+# M-08 (542641d): Idempotency-Key UUID sinteticos en fixtures de push001-simulated.
+# Falsos positivos documentados 1:1 con f4ae411 (gitleaks-m08-correspondencia.txt, revisado por Seguridad).
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_etag_obsoleto.json:generic-api-key:11
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_etag_obsoleto.json:generic-api-key:28
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_etag_obsoleto.json:generic-api-key:45
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_ticket_vencido.json:generic-api-key:11
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_ticket_vencido.json:generic-api-key:28
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_ticket_vencido.json:generic-api-key:45
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_respuesta_perdida_put.json:generic-api-key:11
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_respuesta_perdida_put.json:generic-api-key:28
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_respuesta_perdida_put.json:generic-api-key:45
+542641dd009d5ae67030514c0ce27472abd150ca:specs/push001-simulated/xunit/Fixtures/p1_respuesta_perdida_put.json:generic-api-key:65
