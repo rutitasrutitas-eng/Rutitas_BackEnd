@@ -316,11 +316,15 @@ public sealed class ProfilePhotoHttpTests
             async Task<string?> StoredPhotoIdAsync() =>
                 (await users.Find(x => x.Id == accountId).FirstAsync(ct)).ProfilePhoto?.PhotoId;
 
+            // Physical check without extra HTTP calls: the photo endpoint allows 5 requests per
+            // minute per account (production limit, kept), and this test already spends 5 PUTs.
+            // The active photoId comes from Mongo and its bytes from the stored blob object.
             async Task<byte[]> ActiveBytesAsync()
             {
-                using var get = await client.GetAsync("/api/v1/users/me/photo", ct);
-                Assert.Equal(HttpStatusCode.OK, get.StatusCode);
-                return await get.Content.ReadAsByteArrayAsync(ct);
+                var photoId = await StoredPhotoIdAsync();
+                Assert.NotNull(photoId);
+                Assert.True(objects.TryGetValue(photoId!, out var stored), "Active photo blob missing.");
+                return stored!;
             }
 
             async Task<HttpResponseMessage> PutAsync(byte[] bytes)
