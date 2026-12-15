@@ -463,6 +463,9 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<
     Rutitas.Api.Services.TextWriteModeration>();
 
+// Academic PUSH (Testing + Push:Academic:Enabled only); absent in Release and Production.
+Rutitas.Api.Services.AcademicPushRegistration.Add(builder.Services, builder.Configuration);
+
 Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
 var app = builder.Build();
 Rutitas.Api.Recommendations.LabRecommendations.Map(app);
@@ -474,6 +477,10 @@ _ = app.Services.GetRequiredService<
 // Validate isolation before the existing database startup.
 _ = app.Services.GetRequiredService<
     Rutitas.Api.Services.ContentSafetyRuntime>();
+
+// Academic PUSH configuration is validated before serving (fails closed outside Testing).
+_ = app.Services.GetRequiredService<
+    Rutitas.Api.Services.AcademicPushHolder>();
 
 // Mandatory text write moderation must be resolvable before serving.
 _ = app.Services.GetRequiredService<

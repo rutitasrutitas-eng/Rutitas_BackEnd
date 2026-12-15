@@ -30,12 +30,19 @@ internal static class PushP1LabEndpoints
             throw new InvalidOperationException("P1 lab Mongo configuration is required.");
         var url = new MongoUrl(connection);
         var databaseName = app.Configuration["MongoDb:DatabaseName"];
+        // Academic variant: real FCM destinations on the isolated academic database.
+        var academic = app.Services.GetRequiredService<AcademicPushHolder>().Options is not null;
         if (url.Servers.Any(server =>
                 server.Host is not ("localhost" or "127.0.0.1" or "::1")) ||
-            databaseName?.StartsWith("rutitas_push_p1_test_", StringComparison.Ordinal) != true)
+            !(databaseName?.StartsWith("rutitas_push_p1_test_", StringComparison.Ordinal) == true ||
+              (academic && databaseName == "rutitas_academico")))
             throw new InvalidOperationException("P1 lab requires isolated loopback MongoDB.");
 
-        var mailbox = app.Services.GetRequiredService<IPushP1LabMailbox>();
+        var mailbox = app.Services.GetService<IPushP1LabMailbox>();
+        var dispatcher = academic ? app.Services.GetRequiredService<AcademicPushDispatcher>() : null;
+        var destinations = academic ? app.Services.GetRequiredService<AcademicPushDestinations>() : null;
+        if (mailbox is null && dispatcher is null)
+            throw new InvalidOperationException("P1 lab requires a challenge mailbox.");
         var clock = app.Services.GetRequiredService<TimeProvider>();
         var store = new MongoPushRegistrationCommitStore(app.Services.GetRequiredService<IMongoDatabase>());
         var flow = new PushP1ChallengeFlow(clock);
@@ -59,7 +66,8 @@ internal static class PushP1LabEndpoints
                 !ReadString(body, "purpose", out var purpose) ||
                 !ReadString(body, "publicKey", out var encodedKey) || !Decode(encodedKey, 256, out var spki) ||
                 !ReadString(body, "fcmToken", out var token) ||
-                !token.StartsWith("SYNTHETIC-", StringComparison.Ordinal) || Encoding.UTF8.GetByteCount(token) > 4096 ||
+                !(academic ? RealToken(token) : token.StartsWith("SYNTHETIC-", StringComparison.Ordinal)) ||
+                Encoding.UTF8.GetByteCount(token) > 4096 ||
                 !ReadString(body, "bodySha256", out var bodyHash) || !LowerDigest(bodyHash) ||
                 !ReadString(body, "precondition", out var precondition))
                 return Error(http, 400, "INVALID_REQUEST");
@@ -77,7 +85,17 @@ internal static class PushP1LabEndpoints
             var destination = Digest(Encoding.UTF8.GetBytes(token));
             var context = new PushP1ChallengeFlow.Context(scope, key, binding?.BindingId,
                 binding is null ? 0 : current!.Revision, destination, keyDigest, bodyHash, precondition);
-            var start = flow.Start(context, spki, (challenge, nonce) => mailbox.Deliver(destination, challenge, nonce));
+            (string Id, string Nonce)? fresh = null;
+            var start = flow.Start(context, spki, (challenge, nonce) =>
+            {
+                if (dispatcher is null) mailbox!.Deliver(destination, challenge, nonce);
+                else fresh = (challenge, nonce); // sent below, outside the flow lock
+            });
+            // Academic P1 mailbox: the nonce travels only to the presented FCM token.
+            if (fresh is { } delivery && dispatcher is not null &&
+                !await dispatcher.SendChallengeAsync(token, installationId, delivery.Id, delivery.Nonce,
+                    http.RequestAborted))
+                return Error(http, 503, "SERVICE_UNAVAILABLE");
             return start.Challenge is { } issued
                 ? Results.Json(new
                 {
@@ -128,8 +146,11 @@ internal static class PushP1LabEndpoints
             var body = await ReadBody(http);
             if (body is null)
                 return Error(http, 413, "BODY_TOO_LARGE");
-            return ToHttp(http, await commit.PutAsync(scope, key, ticket, precondition, body,
-                flow.GetProof(scope, key, ticket), http.RequestAborted));
+            var reply = await commit.PutAsync(scope, key, ticket, precondition, body,
+                flow.GetProof(scope, key, ticket), http.RequestAborted);
+            if (destinations is not null && reply is { Status: 200 or 201, ETag: { } etag, Body: { } json })
+                await RememberDestinationAsync(destinations, http, installationId, scope, etag, json, body);
+            return ToHttp(http, reply);
         });
 
         endpoints.MapDelete("", async (HttpContext http, string installationId) =>
@@ -140,8 +161,32 @@ internal static class PushP1LabEndpoints
                 return Error(http, 428, "PRECONDITION_REQUIRED");
             if (!Header(http, "If-Match", out var etag) || !StrongTag(etag))
                 return Error(http, 400, "INVALID_REQUEST");
-            return ToHttp(http, await commit.DeleteAsync(scope, etag, http.RequestAborted));
+            var reply = await commit.DeleteAsync(scope, etag, http.RequestAborted);
+            // Purge the recoverable destination once M-08 no longer holds a binding for it.
+            if (destinations is not null && reply.Status == 204 &&
+                await store.ReadAsync(scope.Installation, http.RequestAborted) is { Binding: null })
+                await destinations.DeleteAsync(installationId, http.RequestAborted);
+            return ToHttp(http, reply);
         });
+    }
+
+    // Real FCM registration tokens: opaque printable ASCII without spaces (contract: 1-4096 bytes).
+    private static bool RealToken(string token) =>
+        token.Length is > 0 and <= 4096 && token.All(c => c is > ' ' and <= '~') &&
+        !token.StartsWith("SYNTHETIC-", StringComparison.Ordinal);
+
+    private static async Task RememberDestinationAsync(AcademicPushDestinations destinations, HttpContext http,
+        string installationId, Scope scope, string etag, string replyJson, byte[] body)
+    {
+        using var reply = JsonDocument.Parse(replyJson);
+        using var request = JsonDocument.Parse(body);
+        var jti = http.User.FindFirst("jti")?.Value;
+        if (string.IsNullOrEmpty(jti)) return;
+        await destinations.SaveAsync(installationId,
+            reply.RootElement.GetProperty("bindingId").GetString()!, etag, scope.Account,
+            request.RootElement.GetProperty("fcmToken").GetString()!, jti,
+            // Not tied to the client connection: a lost response must not lose the destination.
+            new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
     }
 
     private static Scope? ReadScope(HttpContext http, string installation)
