@@ -296,3 +296,11 @@ Se documentaron las 497 pruebas de Backend en `e9967a75`, la validación de dos 
 - Se verificó que ambas son fixtures de pruebas en memoria: `Secret` se inyecta solo como configuración local de `TestApiFactory` y `SyntheticPassword` solo registra usuarios aleatorios `@example.test`; MongoDB es local (`127.0.0.1:27018/27032`). No hay copia en producción, configuración ni `main`; el secreto real de `Recurring:IdempotencyKeySecret` sigue sin versionarse.
 - Se añadieron dos excepciones puntuales por huella exacta en `.gitleaksignore`; la regla `generic-api-key` sigue activa y no se añadieron exclusiones globales. Escaneo posterior: 0 hallazgos en 115 commits.
 - Sin reescritura de historial, push, merge a `main` ni despliegue. `opencode.json`, `deliverables/` y `test-results/` quedaron fuera del commit.
+
+## Cierre académico y DevSecOps (2026-12-15)
+
+- Candidato final del Backend: `175e15f` (93bf101 + cabeceras OWASP, HSTS, sin banner `Server` y health checks `/health/live` y `/health/ready`), incorporado con autorización de Coordinación. Pipelines y pruebas adicionales en la rama `devsecops/ruta-90`, PR #31 sin merge.
+- Evidencia real: Semgrep 0 hallazgos; Trivy 0 vulnerabilidades y 0 secretos (1 LOW: falta HEALTHCHECK en Dockerfile); SBOM CycloneDX; OWASP ZAP 0 FAIL / 119 PASS (1 WARN falso positivo sobre una respuesta 401); matriz de seguridad sobre los 42 endpoints 93/93; checks de GitHub Actions en verde.
+- Content Safety real (F0): 8/20 solicitudes de texto. Hallazgo: el proveedor calificó con severidad 0 amenazas explícitas en español e inglés; el Backend aplicó correctamente la respuesta. Rechazo y falla cerrada quedan cubiertos por pruebas, no por el proveedor real.
+- IaC Bicep, CD con OIDC y DAST en pipeline: **definidos, no desplegados** (sin autorización de despliegue, presupuesto $0). Autoevaluación DevSecOps ≈ 80 %.
+- Aprendizajes: descargar imágenes de Docker puede llenar el disco del host y dejar Docker en solo lectura (vigilar espacio antes de escaneos); las ventanas de terminal abiertas antes de instalar herramientas no ven el PATH nuevo; los falsos positivos de Gitleaks se registran por huella exacta, nunca con exclusiones globales.
