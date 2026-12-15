@@ -262,7 +262,6 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<
     Rutitas.Application.Interfaces.IRecoveryTokenRepository,
     Rutitas.Infrastructure.Repositories.MongoRecoveryTokenRepository>();
-var routesPerAccount = builder.Configuration.GetValue<bool>("RateLimiting:RoutesPerAccount");
 builder.Services.AddRateLimiter(options =>
 {
     // Registro: 5 solicitudes por minuto.
@@ -298,7 +297,8 @@ builder.Services.AddRateLimiter(options =>
             // window would be shared by all devices. With RateLimiting:RoutesPerAccount the
             // same 60/min applies per authenticated account (anonymous calls stay per IP),
             // as the moderation policies already do. Default: per IP, unchanged.
-            routesPerAccount &&
+            context.RequestServices.GetRequiredService<IConfiguration>()
+                .GetValue<bool>("RateLimiting:RoutesPerAccount") &&
             context.User.Identity?.IsAuthenticated == true &&
             context.User.FindFirst("sub") is { } routesSubject
                 ? "user:" + routesSubject.Value
@@ -486,6 +486,12 @@ _ = app.Services.GetRequiredService<
 // Validate isolation before the existing database startup.
 _ = app.Services.GetRequiredService<
     Rutitas.Api.Services.ContentSafetyRuntime>();
+
+// Per-account routes limiting is an academic USB-host option: refused outside Testing,
+// so Release/Production always keep the per-IP window.
+if (app.Configuration.GetValue<bool>("RateLimiting:RoutesPerAccount") &&
+    !app.Environment.IsEnvironment("Testing"))
+    throw new InvalidOperationException("RateLimiting:RoutesPerAccount is restricted to Testing.");
 
 // Academic PUSH configuration is validated before serving (fails closed outside Testing).
 _ = app.Services.GetRequiredService<
