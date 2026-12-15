@@ -399,7 +399,8 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             cancelledBookings = active.Length,
             eventsRecorded = active.Length
         }, null, active.Select(booking => new AcademicPushEvent(
-            AcademicPushTypes.TripCancelled, changed.Id, booking.Passenger)).ToArray());
+            // Contract with Android: resourceId is the passenger's own bookingId.
+            AcademicPushTypes.TripCancelled, booking.Id, booking.Passenger)).ToArray());
     }
 
     private async Task<MutationResult> CreateBookingAsync(string actor, string tripId,
