@@ -1,21 +1,21 @@
 # CD seguro: OIDC (sin secretos de nube en GitHub), aprobacion manual del environment
 # "produccion", imagen fijada por digest, what-if antes de aplicar y verificacion de salud.
-# Manual: NO se ejecuta en la evaluacion academica (sin despliegue autorizado).
+# Despliegue academico autorizado por Coordinacion el 15/12 (rama deploy/academico, sin merge a main).
 name: cd
 
+# workflow_dispatch solo aparece cuando el archivo esta en la rama por defecto; mientras no haya
+# merge a main, el despliegue academico se dispara con push a la rama deploy/academico.
 on:
+  push:
+    branches: [deploy/academico]
   workflow_dispatch:
-    inputs:
-      resource_group:
-        description: "Grupo de recursos destino"
-        required: true
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: cd-${{ inputs.resource_group }}
+  group: cd-academico
   cancel-in-progress: false
 
 jobs:
@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: produccion
     env:
-      RG: ${{ inputs.resource_group }}
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
       ACR: ${{ vars.AZURE_ACR_NAME }}
       ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
     steps:

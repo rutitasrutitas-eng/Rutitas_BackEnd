@@ -12,8 +12,8 @@ param prefix string = 'rutitas'
 @description('Region de Azure.')
 param location string = resourceGroup().location
 
-@description('Imagen del Backend en el ACR, fijada por digest (repo@sha256:...).')
-param image string
+@description('Imagen del Backend en el ACR, fijada por digest (repo@sha256:...). Vacia en la fase 1.')
+param image string = ''
 
 @description('Nombre del Azure Container Registry existente.')
 param acrName string
@@ -23,6 +23,12 @@ param acrName string
 param minReplicas int = 1
 @maxValue(10)
 param maxReplicas int = 3
+
+@description('Base de datos MongoDB (la cadena de conexion va en Key Vault).')
+param mongoDatabaseName string = 'rutitas'
+
+@description('Fase 1 (false): crea identidad, Key Vault, observabilidad y entorno para cargar los secretos. Fase 2 (true, por CD): despliega la API.')
+param deployApp bool = true
 
 @description('Correo para alertas operativas.')
 param alertEmail string
@@ -136,7 +142,7 @@ var vaultSecrets = [
   { name: 'idempotency-key-secret', env: 'Recurring__IdempotencyKeySecret' }
 ]
 
-resource api 'Microsoft.App/containerApps@2024-03-01' = {
+resource api 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
   name: '${prefix}-api'
   location: location
   tags: tags
@@ -170,6 +176,10 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
           resources: { cpu: json('0.5'), memory: '1Gi' }
           env: concat([
             { name: 'ASPNETCORE_ENVIRONMENT', value: 'Production' }
+            { name: 'ForwardedHeaders__Enabled', value: 'true' }
+            { name: 'MongoDb__DatabaseName', value: mongoDatabaseName }
+            { name: 'Jwt__Issuer', value: 'Rutitas.Api' }
+            { name: 'Jwt__Audience', value: 'Rutitas.Mobile' }
             { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
             { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
           ], [for s in vaultSecrets: { name: s.env, secretRef: s.name }])
@@ -210,7 +220,7 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
 }
 
 // Alerta: respuestas 5xx sostenidas (OWASP A09: monitoreo y respuesta).
-resource alert5xx 'Microsoft.Insights/metricAlerts@2018-03-01' = {
+resource alert5xx 'Microsoft.Insights/metricAlerts@2018-03-01' = if (deployApp) {
   name: '${prefix}-api-5xx'
   location: 'global'
   tags: tags
@@ -238,6 +248,6 @@ resource alert5xx 'Microsoft.Insights/metricAlerts@2018-03-01' = {
   }
 }
 
-output apiFqdn string = api.properties.configuration.ingress.fqdn
+output apiFqdn string = deployApp ? api!.properties.configuration.ingress.fqdn : ''
 output keyVaultName string = vault.name
 output identityClientId string = identity.properties.clientId

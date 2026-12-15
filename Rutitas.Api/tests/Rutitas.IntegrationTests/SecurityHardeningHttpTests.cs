@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Rutitas.IntegrationTests;
@@ -45,6 +47,23 @@ public sealed class SecurityHardeningHttpTests
 
         Assert.Equal("max-age=31536000; includeSubDomains",
             response.Headers.GetValues("Strict-Transport-Security").Single());
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ForwardedProtoOnlyTrustedWhenEnabled(bool enabled, bool expectHsts)
+    {
+        using var factory = new TestApiFactory();
+        using var configured = factory.WithWebHostBuilder(host => host.ConfigureAppConfiguration((_, c) =>
+            c.AddInMemoryCollection(new Dictionary<string, string?> { ["ForwardedHeaders:Enabled"] = enabled.ToString() })));
+        using var client = configured.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/health/live");
+        request.Headers.Add("X-Forwarded-Proto", "https");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(expectHsts, response.Headers.Contains("Strict-Transport-Security"));
     }
 
     [Fact]

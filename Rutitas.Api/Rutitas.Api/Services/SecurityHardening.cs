@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -21,8 +22,24 @@ public static class SecurityHardening
             .AddCheck<MongoReadinessCheck>("mongodb", HealthStatus.Unhealthy, [ReadyTag], TimeSpan.FromSeconds(3));
     }
 
+    // Behind a TLS-terminating ingress (Azure Container Apps) the app sees HTTP; only when
+    // explicitly enabled, X-Forwarded-Proto restores the original scheme so HSTS is emitted.
+    public const string ForwardedHeadersFlag = "ForwardedHeaders:Enabled";
+
     // Registered first so every response, including 401/404/429, carries the headers.
-    public static void UseSecurityHeaders(WebApplication app) =>
+    public static void UseSecurityHeaders(WebApplication app)
+    {
+        if (app.Configuration.GetValue<bool>(ForwardedHeadersFlag))
+        {
+            var options = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto };
+            options.KnownIPNetworks.Clear();
+            options.KnownProxies.Clear();
+            app.UseForwardedHeaders(options);
+        }
+        UseHeaders(app);
+    }
+
+    private static void UseHeaders(WebApplication app) =>
         app.Use(async (context, next) =>
         {
             context.Response.OnStarting(() =>
