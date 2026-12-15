@@ -8,7 +8,8 @@ using Rutitas.Infrastructure.Repositories;
 
 namespace Rutitas.Api.Services;
 
-public sealed class RecurringTripQueries(IMongoDatabase database, MongoPublicationQueries publications, IUserRepository users)
+public sealed class RecurringTripQueries(IMongoDatabase database, MongoPublicationQueries publications,
+    IUserRepository users, IVehicleEligibilityAuthority vehicles, TimeProvider clock)
 {
     private readonly IMongoCollection<BsonDocument> trips = Collection(database, "recurringTrips");
     private readonly IMongoCollection<BsonDocument> bookings = Collection(database, "recurringBookings");
@@ -24,14 +25,15 @@ public sealed class RecurringTripQueries(IMongoDatabase database, MongoPublicati
             & (f.Eq("owner", actor) | f.In("status", new[] { "SCHEDULED", "CANCELLED", "COMPLETED" }));
         var sort = Builders<BsonDocument>.Sort.Ascending("departure").Ascending("_id");
         var (rows, total) = await PageAsync(trips, filter, sort, page, pageSize, ct);
-        var items = rows.Select(row =>
+        var items = new List<object>(rows.Count);
+        foreach (var row in rows)
         {
             var trip = DecodeTrip(row);
             if (trip.Publication != publication || string.CompareOrdinal(trip.ServiceDate, from) < 0
                 || string.CompareOrdinal(trip.ServiceDate, to) > 0 || !Visible(trip, actor))
                 throw new InvalidOperationException("Inconsistent trip projection.");
-            return ProjectTrip(trip, actor);
-        }).ToArray();
+            items.Add(await ProjectTripAsync(trip, actor, ct));
+        }
         return Result(items, page, pageSize, total);
     }
 
@@ -40,7 +42,7 @@ public sealed class RecurringTripQueries(IMongoDatabase database, MongoPublicati
         var trip = await FindTripAsync(id, ct);
         if (!Visible(trip, actor) || await publications.FindAsync(actor, trip.Publication, ct) is null)
             throw Missing();
-        return ProjectTrip(trip, actor);
+        return await ProjectTripAsync(trip, actor, ct);
     }
 
     public async Task<object> ListBookingsAsync(string actor, string? tripId, int page, int pageSize, CancellationToken ct)
@@ -86,8 +88,21 @@ public sealed class RecurringTripQueries(IMongoDatabase database, MongoPublicati
         return trip;
     }
 
-    private static object ProjectTrip(FunctionalTripsController.TripRow trip, string actor) =>
-        FunctionalTripsController.ProjectTrip(trip, actor, CandidateBookingReason.NotEligible);
+    // Advisory availability for the reader (bookingEnabled / bookingDisabledReason), computed with
+    // the same rule as the functional controller: trip state, capacity, booking window, active
+    // driver and currently eligible vehicle. Booking writes re-validate everything in their own
+    // transaction, so this projection grants nothing by itself.
+    private async Task<object> ProjectTripAsync(FunctionalTripsController.TripRow trip, string actor,
+        CancellationToken ct)
+    {
+        var driver = await users.GetByIdAsync(trip.Owner, ct);
+        var eligible = driver is { Status: "active" } &&
+            (await vehicles.ResolveAsync(trip.Owner, trip.VehicleId, trip.Capacity, ct)).IsEligible;
+        var reason = TripScheduleRules.Evaluate(Enum.Parse<CandidateTripState>(trip.Status, true),
+            new(trip.Capacity, trip.Occupied), trip.Departure.ToUniversalTime(), clock.GetUtcNow(),
+            eligible, true);
+        return FunctionalTripsController.ProjectTrip(trip, actor, reason);
+    }
 
     private static bool Visible(FunctionalTripsController.TripRow trip, string actor) =>
         trip.Owner == actor || trip.Status is "SCHEDULED" or "CANCELLED" or "COMPLETED";
