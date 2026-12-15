@@ -262,6 +262,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<
     Rutitas.Application.Interfaces.IRecoveryTokenRepository,
     Rutitas.Infrastructure.Repositories.MongoRecoveryTokenRepository>();
+var routesPerAccount = builder.Configuration.GetValue<bool>("RateLimiting:RoutesPerAccount");
 builder.Services.AddRateLimiter(options =>
 {
     // Registro: 5 solicitudes por minuto.
@@ -293,8 +294,16 @@ builder.Services.AddRateLimiter(options =>
     // Consultas de rutas: 60 por minuto.
     options.AddPolicy("routes", context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?
-                .ToString() ?? "unknown",
+            // Academic USB host (adb reverse): every phone arrives as 127.0.0.1, so a per-IP
+            // window would be shared by all devices. With RateLimiting:RoutesPerAccount the
+            // same 60/min applies per authenticated account (anonymous calls stay per IP),
+            // as the moderation policies already do. Default: per IP, unchanged.
+            routesPerAccount &&
+            context.User.Identity?.IsAuthenticated == true &&
+            context.User.FindFirst("sub") is { } routesSubject
+                ? "user:" + routesSubject.Value
+                : context.Connection.RemoteIpAddress?
+                    .ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 60,
