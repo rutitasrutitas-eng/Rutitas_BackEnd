@@ -476,6 +476,7 @@ builder.Services.AddSingleton<
 Rutitas.Api.Services.AcademicPushRegistration.Add(builder.Services, builder.Configuration);
 
 Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
+Rutitas.Api.Services.SecurityHardening.AddServices(builder);
 var app = builder.Build();
 Rutitas.Api.Recommendations.LabRecommendations.Map(app);
 
@@ -660,6 +661,7 @@ if (app.Environment.IsDevelopment())
 // 11. MIDDLEWARE
 // ========================================
 
+Rutitas.Api.Services.SecurityHardening.UseSecurityHeaders(app);
 app.UseHttpsRedirection();
 app.UseRouting();
 Rutitas.Api.Maps.MapsRegistration.Use(app);
@@ -697,6 +699,7 @@ app.UseMiddleware<
 // ========================================
 
 app.MapControllers();
+Rutitas.Api.Services.SecurityHardening.MapHealth(app);
 Rutitas.Api.Services.PushP1LabEndpoints.Map(app);
 
 // ========================================
