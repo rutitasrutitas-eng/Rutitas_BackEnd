@@ -6,7 +6,9 @@ public enum ModerationContext
     VehicleDescription = 2,
     Review = 3,
     ProfilePhoto = 4,
-    VehiclePhoto = 5
+    VehiclePhoto = 5,
+    // Place names of a new publication (origin, destination, pickup points).
+    PublicationText = 6
 }
 
 public enum ModerationDecision
@@ -56,7 +58,8 @@ public static class ModerationContexts
     public static bool IsText(ModerationContext context) =>
         context is ModerationContext.ProfileDescription
             or ModerationContext.VehicleDescription
-            or ModerationContext.Review;
+            or ModerationContext.Review
+            or ModerationContext.PublicationText;
 
     public static bool IsImage(ModerationContext context) =>
         context is ModerationContext.ProfilePhoto

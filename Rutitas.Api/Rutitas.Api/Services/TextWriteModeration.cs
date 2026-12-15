@@ -37,6 +37,7 @@ public sealed class TextWriteModeration(
         var parts = fields
             .Where(field => !string.IsNullOrWhiteSpace(field))
             .Select(field => field!.Trim())
+            .Distinct(StringComparer.Ordinal) // one provider call per write, no repeats
             .ToArray();
 
         if (parts.Length == 0)

@@ -29,6 +29,7 @@ public sealed class TextWriteModerationHttpTests
                     ["ContentSafety:Provider"] = "Mock",
                     ["ContentSafety:EnforceTextWrites"] = enforce ? "true" : "false",
                     ["Vehicles:EnableWrites"] = "true",
+                    ["Recurring:EnableWrites"] = "true",
                     ["AccountDeletionWorker:Enabled"] = "false"
                 })));
 
@@ -157,7 +158,7 @@ public sealed class TextWriteModerationHttpTests
     // Moderation runs before the registry: a non-approved vehicle never
     // reaches MongoDB (the test factory's Mongo endpoint is unreachable).
     [Theory]
-    [InlineData("""{"make":"SYNTHETIC_TEXT_REJECT_001","model":"Versa","color":"Gris","declaredPassengerSeats":3}""", 422, "TEXT_POLICY_REJECTED")]
+    [InlineData("""{"make":"SYNTHETIC_TEXT_REJECT_001","model":"SYNTHETIC_TEXT_REJECT_001","color":"SYNTHETIC_TEXT_REJECT_001","declaredPassengerSeats":3}""", 422, "TEXT_POLICY_REJECTED")]
     [InlineData("""{"make":"Nissan","model":"Versa","color":"Gris","declaredPassengerSeats":3}""", 503, "MODERATION_UNAVAILABLE")]
     public async Task Enforced_VehicleRegisterNotApproved_IsRefusedBeforePersistence(
         string json, int status, string code)
@@ -169,6 +170,46 @@ public sealed class TextWriteModerationHttpTests
         using (var response = await client.PostAsync("/api/v1/vehicles",
             new StringContent(json, Encoding.UTF8, "application/json")))
         {
+            Assert.Equal(status, (int)response.StatusCode);
+            Assert.Equal(code, await CodeAsync(response));
+        }
+    }
+
+    private static string PublicationJson(string name) => JsonSerializer.Serialize(new
+    {
+        catalogRouteId = (string?)null,
+        origin = new { name, lat = 19.0, lng = -99.0 },
+        destination = new { name, lat = 20.0, lng = -99.0 },
+        recurring = false,
+        days = Array.Empty<string>(),
+        departureLocalTime = "08:00",
+        timeZoneId = "America/Mexico_City",
+        defaultCapacity = 3,
+        defaultPricePerSeat = new { amountMinor = 1200, currency = "MXN" },
+        defaultOperationalDurationMinutes = 60,
+        defaultWaitMinutes = 5,
+        pickupPoints = new[] { new { location = new { name, lat = 19.0, lng = -99.0 }, order = 0 } }
+    });
+
+    // Publication place names are moderated before idempotency or persistence work.
+    [Theory]
+    [InlineData(Reject, 422, "TEXT_POLICY_REJECTED")]
+    [InlineData("Plaza Sintetica", 503, "MODERATION_UNAVAILABLE")]
+    public async Task Enforced_PublicationCreateNotApproved_IsRefusedBeforePersistence(
+        string name, int status, string code)
+    {
+        using var factory = new TestApiFactory();
+        using var app = Configure(factory, enforce: true);
+        var (client, _) = await SignedInAsync(app, factory);
+        using (client)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/published-routes")
+            {
+                Content = new StringContent(PublicationJson(name), Encoding.UTF8, "application/json")
+            };
+            request.Headers.Add("Idempotency-Key",
+                "idem_" + Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N")[..8]);
+            using var response = await client.SendAsync(request);
             Assert.Equal(status, (int)response.StatusCode);
             Assert.Equal(code, await CodeAsync(response));
         }
