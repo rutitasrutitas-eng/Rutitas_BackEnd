@@ -1,0 +1,61 @@
+# CD seguro: OIDC (sin secretos de nube en GitHub), aprobacion manual del environment
+# "produccion", imagen fijada por digest, what-if antes de aplicar y verificacion de salud.
+# Manual: NO se ejecuta en la evaluacion academica (sin despliegue autorizado).
+name: cd
+
+on:
+  workflow_dispatch:
+    inputs:
+      resource_group:
+        description: "Grupo de recursos destino"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cd-${{ inputs.resource_group }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: produccion
+    env:
+      RG: ${{ inputs.resource_group }}
+      ACR: ${{ vars.AZURE_ACR_NAME }}
+      ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Azure login (OIDC, identidad federada)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build y push de la imagen en ACR
+        run: |
+          az acr build --registry "$ACR" --image "rutitas-api:$GITHUB_SHA" \
+            --file Rutitas.Api/Rutitas.Api/Dockerfile Rutitas.Api
+          DIGEST=$(az acr repository show --name "$ACR" --image "rutitas-api:$GITHUB_SHA" --query digest -o tsv)
+          echo "IMAGE=$(az acr show --name "$ACR" --query loginServer -o tsv)/rutitas-api@$DIGEST" >> "$GITHUB_ENV"
+      - name: What-if (revision de cambios de infraestructura)
+        run: |
+          az deployment group what-if --resource-group "$RG" --template-file infra/main.bicep \
+            --parameters image="$IMAGE" acrName="$ACR" alertEmail="$ALERT_EMAIL"
+      - name: Despliegue
+        run: |
+          az deployment group create --resource-group "$RG" --template-file infra/main.bicep \
+            --parameters image="$IMAGE" acrName="$ACR" alertEmail="$ALERT_EMAIL" \
+            --query properties.outputs.apiFqdn.value -o tsv > fqdn.txt
+      - name: Verificacion de salud
+        run: |
+          FQDN=$(cat fqdn.txt)
+          for i in $(seq 1 30); do
+            if curl -fsS "https://$FQDN/health/ready" >/dev/null; then echo "ready"; exit 0; fi
+            sleep 10
+          done
+          echo "La nueva revision no paso /health/ready"; exit 1

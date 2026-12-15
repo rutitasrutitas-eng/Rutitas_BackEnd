@@ -1,0 +1,33 @@
+# DAST con OWASP ZAP contra un ambiente de pruebas YA desplegado (nunca produccion).
+# Manual: requiere la URL del ambiente y la aprobacion del environment "dast".
+name: dast
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "URL base HTTPS del ambiente de pruebas (sin /api/v1)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  zap:
+    runs-on: ubuntu-latest
+    environment: dast
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: OWASP ZAP API scan (contrato recurrente v0.3)
+        uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
+        with:
+          target: specs/017-backend-recurring-bookings-contract/openapi-recurring-v03-candidate.yaml
+          format: openapi
+          cmd_options: "-O ${{ inputs.target }}"
+          fail_action: true
+          allow_issue_writing: false
