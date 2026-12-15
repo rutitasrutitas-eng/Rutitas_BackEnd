@@ -258,121 +258,144 @@ public sealed class ProfilePhotoHttpTests
             throw new NotSupportedException();
     }
 
+    // Decisive persistence check (control 18 / A-07): one account, one host and the
+    // real MongoPrivateProfilePhotoStore on an isolated rs0 database. Blob traffic stays
+    // in memory. Fails loudly without the local replica set instead of passing empty.
     [Fact]
     public async Task Persistence_RejectedAndPendingReview_PreservePreviousPhotoId()
     {
-        // Requiere MongoDB local aislado en el puerto 27018 con replica set rs0.
         const string local = "mongodb://127.0.0.1:27018/?directConnection=true&replicaSet=rs0";
         if (Environment.GetEnvironmentVariable("RUTITAS_DELETE001_TEST_MONGO") != local)
-        {
-            // Sin MongoDB aislado disponible: no se puede verificar persistencia f??sica.
-            // La prueba queda documentada pero no ejecutable en este entorno.
-            return;
-        }
+            throw new InvalidOperationException("Local replica set rs0 required; no remote database allowed.");
 
-        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var ct = budget.Token;
         var mongo = new MongoClient(local + "&serverSelectionTimeoutMS=5000");
-        await mongo.GetDatabase("admin").RunCommandAsync<BsonDocument>(
+        var hello = await mongo.GetDatabase("admin").RunCommandAsync<BsonDocument>(
             new BsonDocument("hello", 1), cancellationToken: ct);
+        Assert.Equal("rs0", hello["setName"].AsString);
 
         var name = $"rutitas_profile_photo_test_{Guid.NewGuid():N}";
         var db = mongo.GetDatabase(name);
-        var users = db.GetCollection<User>("users");
-        await users.InsertOneAsync(new User { Id = "owner", SessionVersion = 2 }, cancellationToken: ct);
+        try
+        {
+            var objects = new Dictionary<string, byte[]>();
+            var provider = new SwitchableProvider();
+            using var factory = new ProfilePhotoTestApiFactory(provider, new PermissiveValidator());
+            using var app = factory.WithWebHostBuilder(builder =>
+            {
+                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["MongoDb:ConnectionString"] = local,
+                        ["MongoDb:DatabaseName"] = name,
+                        ["AccountDeletionWorker:Enabled"] = "false"
+                    }));
+                builder.ConfigureServices(services =>
+                    services.AddHttpClient("ProfilePhotos.Blob")
+                        .ConfigurePrimaryHttpMessageHandler(() => new BlobHandler(objects)));
+            });
+            using var client = app.CreateClient();
+            await ContentSafetyTextHttpTests.Authenticate(client, factory);
 
-        using var transport = new BlobHandler();
-        using var http = new HttpClient(transport);
-        var blobs = new AzurePrivatePhotoBlobs(http, "https://synthetic.blob.core.windows.net/",
-            "profile-photos-testing", _ => Task.FromResult("synthetic-token"));
-        var store = new MongoPrivateProfilePhotoStore(db, blobs, TimeProvider.System);
+            // The same synthetic account must exist in the isolated Mongo users collection,
+            // because the store only writes for an active session of that exact account.
+            var token = client.DefaultRequestHeaders.Authorization!.Parameter!;
+            var accountId = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler()
+                .ReadJwtToken(token).Subject;
+            var users = db.GetCollection<User>("users");
+            await users.InsertOneAsync(new User
+            {
+                Id = accountId,
+                Email = $"synthetic-{Guid.NewGuid():N}@example.invalid",
+                DisplayName = "Synthetic test user",
+                Status = "active",
+                SessionVersion = 1
+            }, cancellationToken: ct);
 
-        // 1. Foto inicial aprobada.
-        var approvedBytes = Convert.FromBase64String(ApprovedBase64);
-        using var app1 = new ProfilePhotoTestApiFactory(
-            provider: new ApprovingProvider(),
-            validator: new PermissiveValidator());
-        using var client1 = app1.CreateClient();
-        await ContentSafetyTextHttpTests.Authenticate(client1, app1);
-        using var req1 = CreatePutRequest(approvedBytes, "image/png");
-        using var resp1 = await client1.SendAsync(req1);
-        Assert.Equal(HttpStatusCode.OK, resp1.StatusCode);
+            async Task<string?> StoredPhotoIdAsync() =>
+                (await users.Find(x => x.Id == accountId).FirstAsync(ct)).ProfilePhoto?.PhotoId;
 
-        // 2. Obtener photoId de la foto activa.
-        using var get1 = await client1.GetAsync("/api/v1/users/me/photo", ct);
-        Assert.Equal(HttpStatusCode.OK, get1.StatusCode);
-        var photo1Bytes = await get1.Content.ReadAsByteArrayAsync(ct);
-        Assert.Equal(approvedBytes, photo1Bytes);
+            async Task<byte[]> ActiveBytesAsync()
+            {
+                using var get = await client.GetAsync("/api/v1/users/me/photo", ct);
+                Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+                return await get.Content.ReadAsByteArrayAsync(ct);
+            }
 
-        // 3. Foto rechazada.
-        using var app2 = new ProfilePhotoTestApiFactory(
-            provider: new RejectingProvider(),
-            validator: new PermissiveValidator());
-        using var client2 = app2.CreateClient();
-        await ContentSafetyTextHttpTests.Authenticate(client2, app2);
-        using var req2 = CreatePutRequest(new byte[] { 1, 2, 3 }, "image/png");
-        using var resp2 = await client2.SendAsync(req2);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp2.StatusCode);
+            async Task<HttpResponseMessage> PutAsync(byte[] bytes)
+            {
+                using var request = CreatePutRequest(bytes, "image/png");
+                return await client.SendAsync(request, ct);
+            }
 
-        // 4. Verificar que photoId no cambi?? (GET devuelve la foto anterior).
-        using var get2 = await client2.GetAsync("/api/v1/users/me/photo", ct);
-        Assert.Equal(HttpStatusCode.OK, get2.StatusCode);
-        var photo2Bytes = await get2.Content.ReadAsByteArrayAsync(ct);
-        Assert.Equal(approvedBytes, photo2Bytes);
+            // 1. Initial approved photo.
+            var firstBytes = Convert.FromBase64String(ApprovedBase64);
+            provider.Inner = new ApprovingProvider();
+            string firstId;
+            using (var put = await PutAsync(firstBytes))
+            {
+                Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+                using var body = System.Text.Json.JsonDocument.Parse(await put.Content.ReadAsStringAsync(ct));
+                firstId = body.RootElement.GetProperty("photoId").GetString()!;
+            }
+            Assert.Equal(firstId, await StoredPhotoIdAsync());
+            Assert.Equal(firstBytes, await ActiveBytesAsync());
 
-        // 5. Foto PendingReview.
-        using var app3 = new ProfilePhotoTestApiFactory(
-            provider: new PendingReviewProvider(),
-            validator: new PermissiveValidator());
-        using var client3 = app3.CreateClient();
-        await ContentSafetyTextHttpTests.Authenticate(client3, app3);
-        using var req3 = CreatePutRequest(new byte[] { 4, 5, 6 }, "image/png");
-        using var resp3 = await client3.SendAsync(req3);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, resp3.StatusCode);
+            // 2-4. Rejected, pending review and provider failure keep the previous photo.
+            var refused = new (IContentSafetyProvider Provider, HttpStatusCode Status, byte[] Bytes)[]
+            {
+                (new RejectingProvider(), HttpStatusCode.UnprocessableEntity, new byte[] { 1, 2, 3 }),
+                (new PendingReviewProvider(), HttpStatusCode.ServiceUnavailable, new byte[] { 4, 5, 6 }),
+                (new FailingProvider(), HttpStatusCode.ServiceUnavailable, new byte[] { 7, 8, 9 })
+            };
+            foreach (var (refusing, status, bytes) in refused)
+            {
+                provider.Inner = refusing;
+                using (var put = await PutAsync(bytes))
+                {
+                    Assert.Equal(status, put.StatusCode);
+                }
+                Assert.Equal(firstId, await StoredPhotoIdAsync());
+                Assert.Equal(firstBytes, await ActiveBytesAsync());
+            }
 
-        // 6. Verificar que photoId no cambi??.
-        using var get3 = await client3.GetAsync("/api/v1/users/me/photo", ct);
-        Assert.Equal(HttpStatusCode.OK, get3.StatusCode);
-        var photo3Bytes = await get3.Content.ReadAsByteArrayAsync(ct);
-        Assert.Equal(approvedBytes, photo3Bytes);
-
-        // 7. Foto con fallo del proveedor.
-        using var app4 = new ProfilePhotoTestApiFactory(
-            provider: new FailingProvider(),
-            validator: new PermissiveValidator());
-        using var client4 = app4.CreateClient();
-        await ContentSafetyTextHttpTests.Authenticate(client4, app4);
-        using var req4 = CreatePutRequest(new byte[] { 7, 8, 9 }, "image/png");
-        using var resp4 = await client4.SendAsync(req4);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, resp4.StatusCode);
-
-        // 8. Verificar que photoId no cambi??.
-        using var get4 = await client4.GetAsync("/api/v1/users/me/photo", ct);
-        Assert.Equal(HttpStatusCode.OK, get4.StatusCode);
-        var photo4Bytes = await get4.Content.ReadAsByteArrayAsync(ct);
-        Assert.Equal(approvedBytes, photo4Bytes);
-
-        // 9. Foto aprobada - debe sustituir la anterior.
-        var newBytes = new byte[] { 10, 11, 12, 13 };
-        using var app5 = new ProfilePhotoTestApiFactory(
-            provider: new ApprovingProvider(),
-            validator: new PermissiveValidator());
-        using var client5 = app5.CreateClient();
-        await ContentSafetyTextHttpTests.Authenticate(client5, app5);
-        using var req5 = CreatePutRequest(newBytes, "image/png");
-        using var resp5 = await client5.SendAsync(req5);
-        Assert.Equal(HttpStatusCode.OK, resp5.StatusCode);
-
-        // 10. Verificar que photoId cambi?? y los bytes son los nuevos.
-        using var get5 = await client5.GetAsync("/api/v1/users/me/photo", ct);
-        Assert.Equal(HttpStatusCode.OK, get5.StatusCode);
-        var photo5Bytes = await get5.Content.ReadAsByteArrayAsync(ct);
-        Assert.Equal(newBytes, photo5Bytes);
+            // 5. Only an approval replaces the photo, with the exact new bytes.
+            var newBytes = new byte[] { 10, 11, 12, 13 };
+            provider.Inner = new ApprovingProvider();
+            string secondId;
+            using (var put = await PutAsync(newBytes))
+            {
+                Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+                using var body = System.Text.Json.JsonDocument.Parse(await put.Content.ReadAsStringAsync(ct));
+                secondId = body.RootElement.GetProperty("photoId").GetString()!;
+            }
+            Assert.NotEqual(firstId, secondId);
+            Assert.Equal(secondId, await StoredPhotoIdAsync());
+            Assert.Equal(newBytes, await ActiveBytesAsync());
+        }
+        finally
+        {
+            await mongo.DropDatabaseAsync(name, CancellationToken.None);
+        }
     }
 
-    private sealed class BlobHandler : HttpMessageHandler
+    private sealed class SwitchableProvider : IContentSafetyProvider
     {
-        public Dictionary<string, byte[]> Objects { get; } = new();
+        public IContentSafetyProvider Inner { get; set; } = new FailingProvider();
+
+        public Task<ModerationProviderResult> ModerateImageAsync(
+            ImageModerationRequest request, CancellationToken cancellationToken = default) =>
+            Inner.ModerateImageAsync(request, cancellationToken);
+
+        public Task<ModerationProviderResult> ModerateTextAsync(
+            TextModerationRequest request, CancellationToken cancellationToken = default) =>
+            Inner.ModerateTextAsync(request, cancellationToken);
+    }
+
+    private sealed class BlobHandler(Dictionary<string, byte[]> objects) : HttpMessageHandler
+    {
+        public Dictionary<string, byte[]> Objects { get; } = objects;
         public bool FailNextDelete { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -380,7 +403,7 @@ public sealed class ProfilePhotoHttpTests
             var key = request.RequestUri!.Segments[^1];
             if (request.Method == HttpMethod.Put)
             {
-                Objects.Add(key, await request.Content!.ReadAsByteArrayAsync(ct));
+                Objects[key] = await request.Content!.ReadAsByteArrayAsync(ct);
                 return new(HttpStatusCode.Created);
             }
             if (request.Method == HttpMethod.Delete)
