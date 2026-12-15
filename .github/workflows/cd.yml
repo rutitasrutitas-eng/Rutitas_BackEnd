@@ -39,7 +39,7 @@ jobs:
       - name: Build y push de la imagen en ACR
         run: |
           az acr build --registry "$ACR" --image "rutitas-api:$GITHUB_SHA" \
-            --file Rutitas.Api/Rutitas.Api/Dockerfile Rutitas.Api
+            --file Rutitas.Api/Dockerfile Rutitas.Api
           DIGEST=$(az acr repository show --name "$ACR" --image "rutitas-api:$GITHUB_SHA" --query digest -o tsv)
           echo "IMAGE=$(az acr show --name "$ACR" --query loginServer -o tsv)/rutitas-api@$DIGEST" >> "$GITHUB_ENV"
       - name: What-if (revision de cambios de infraestructura)
