@@ -1,0 +1,60 @@
+{
+  "fixture": "p1_ticket_vencido",
+  "status": "SYNTHETIC_LOCAL_SIMULATOR",
+  "description": "El ticket vence antes del commit: PUT devuelve 410 PROOF_EXPIRED, sin cambios; la operacion se reinicia con un K nuevo.",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/me/push-devices/0aad4013-f032-4ecd-8039-19b9a7b8e397/challenges",
+        "headers": {
+          "Idempotency-Key": "705297b4-44aa-48fb-85bb-1d8ed96f9b0b",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"purpose\":\"create\",\"publicKey\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUaI5xfOym3KTsTfiVPZlzjQT8FiRVqr0_6awq4PdByZVSYSK0uR6kDxP1nZoc_VixlhBMPZHPp-VLg2JnJILxw\",\"fcmToken\":\"SYNTHETIC-TOKEN-1\",\"bodySha256\":\"df1a247d5d9d3c1270a1091dfad58acf08508847f97006b96d97d9c93efdb791\",\"precondition\":\"*\"}"
+      },
+      "response": {
+        "status": 202,
+        "body": "{\"challengeId\":\"tN9uKmpx00hlXJ3sIn2JhLjyMkUgmEd0cBy4m1dtGyE\",\"expiresAtUtc\":\"2026-12-12T04:32:27Z\",\"context\":{\"environment\":\"Testing\",\"accountRef\":\"acc-lab-a\",\"sessionRef\":\"session-lab-01\",\"installationId\":\"0aad4013-f032-4ecd-8039-19b9a7b8e397\",\"bindingRef\":\"NONE\",\"generation\":\"0\",\"destinationDigest\":\"67c5c34e40368377cce631ade3004aa3e04e8e417496bce6567229e4936dfcf1\",\"keyDigest\":\"6f0fe337a99f594f6b78d5de16d4d411448d4f5f4656eebd887eb682740a1b2d\",\"purpose\":\"create\",\"idempotencyKey\":\"705297b4-44aa-48fb-85bb-1d8ed96f9b0b\",\"precondition\":\"*\",\"bodySha256\":\"df1a247d5d9d3c1270a1091dfad58acf08508847f97006b96d97d9c93efdb791\"}}",
+        "lostBeforeReachingClient": false
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/me/push-devices/0aad4013-f032-4ecd-8039-19b9a7b8e397/challenges/tN9uKmpx00hlXJ3sIn2JhLjyMkUgmEd0cBy4m1dtGyE/confirm",
+        "headers": {
+          "Idempotency-Key": "705297b4-44aa-48fb-85bb-1d8ed96f9b0b",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"signature\":\"MEUCIHSPxQ9uy1P6Tpw-qZ8zKxolFif6tnpfBWAv_puOYIsTAiEAhVwGmX0Mit8k1JuL7GEfgZjcgJ0e4lFrVN1VrDbATjQ\"}"
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"proofTicket\":\"61sAqHtvQKBsKRK8NFD1GBiqLhKy5XGxvxZZY_cElGo\",\"expiresAtUtc\":\"2026-12-12T04:29:27Z\"}",
+        "lostBeforeReachingClient": false
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/me/push-devices/0aad4013-f032-4ecd-8039-19b9a7b8e397",
+        "headers": {
+          "Idempotency-Key": "705297b4-44aa-48fb-85bb-1d8ed96f9b0b",
+          "If-None-Match": "*",
+          "X-Push-Proof": "61sAqHtvQKBsKRK8NFD1GBiqLhKy5XGxvxZZY_cElGo",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"platform\":\"android\",\"fcmToken\":\"SYNTHETIC-TOKEN-1\",\"preferences\":{\"reservations\":true,\"trips\":true,\"incidents\":false}}"
+      },
+      "response": {
+        "status": 410,
+        "body": "{\"error\":{\"code\":\"PROOF_EXPIRED\",\"message\":\"sintetico\",\"requestId\":\"req-lab\"}}",
+        "lostBeforeReachingClient": false
+      }
+    }
+  ]
+}

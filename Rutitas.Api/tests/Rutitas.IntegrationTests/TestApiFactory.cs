@@ -11,7 +11,7 @@ using Rutitas.Api.Services;
 namespace Rutitas.IntegrationTests;
 
 // Fixture entirely in memory. Never reads user secrets and never touches Atlas.
-public sealed class TestApiFactory : WebApplicationFactory<Program>
+public class TestApiFactory : WebApplicationFactory<Program>
 {
     public FakeUsers Users { get; } = new();
     public FakeDeletionAdmission Admission { get; } = new();
@@ -19,6 +19,14 @@ public sealed class TestApiFactory : WebApplicationFactory<Program>
     public FakeRoutes Routes { get; } = new();
     public FakeAccountDeletions Deletions { get; } = new();
     public FakeRecoveryTokens RecoveryTokens { get; } = new();
+    private readonly IContentSafetyProvider? _customProvider;
+
+    public TestApiFactory() { }
+
+    public TestApiFactory(IContentSafetyProvider? customProvider)
+    {
+        _customProvider = customProvider;
+    }
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         Deletions.FindUserAsync = Users.GetByIdAsync;
@@ -42,6 +50,8 @@ public sealed class TestApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<IAccountDeletionRepository>(Deletions);
             services.RemoveAll<IRecoveryTokenRepository>();
             services.AddSingleton<IRecoveryTokenRepository>(RecoveryTokens);
+            if (_customProvider is not null)
+                services.AddSingleton(typeof(IContentSafetyProvider), _customProvider);
         });
     }
 }

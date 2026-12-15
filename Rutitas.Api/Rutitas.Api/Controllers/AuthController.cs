@@ -10,8 +10,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
+using Rutitas.Api.Services;
 using Rutitas.Application.Exceptions;
 using Rutitas.Application.Interfaces;
+using Rutitas.Application.Moderation;
 using Rutitas.Domain.Entities;
 
 namespace Rutitas.Api.Controllers;
@@ -123,6 +125,19 @@ public sealed class AuthController : ControllerBase
                             HttpContext.TraceIdentifier
                     }
                 });
+        }
+
+        if (TextWriteModeration.From(HttpContext) is { } moderation)
+        {
+            var verdict = await moderation.EvaluateAsync(
+                ModerationContext.ProfileDescription,
+                [name],
+                cancellationToken);
+
+            if (verdict != TextWriteVerdict.Allowed)
+            {
+                return ModerationProblem(verdict);
+            }
         }
 
         try
@@ -436,6 +451,28 @@ public sealed class AuthController : ControllerBase
         return Problem(
             statusCode: 401,
             title: "Invalid email or password.");
+    }
+
+    private IActionResult ModerationProblem(TextWriteVerdict verdict)
+    {
+        var rejected = verdict == TextWriteVerdict.Rejected;
+        var status = rejected ? 422 : 503;
+
+        return new ObjectResult(new ProblemDetails
+        {
+            Title = rejected
+                ? "Text rejected by moderation policy."
+                : "Moderation unavailable.",
+            Status = status,
+            Extensions =
+            {
+                ["code"] = rejected
+                    ? "TEXT_POLICY_REJECTED"
+                    : "MODERATION_UNAVAILABLE",
+                ["traceId"] = HttpContext.TraceIdentifier
+            }
+        })
+        { StatusCode = status };
     }
 
     private IActionResult ConflictProblem()

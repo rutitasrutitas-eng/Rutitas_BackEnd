@@ -2,7 +2,9 @@ using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Rutitas.Api.Services;
 using Rutitas.Application.Interfaces;
+using Rutitas.Application.Moderation;
 using Rutitas.Application.Vehicles;
 using Rutitas.Domain.RecurringTrips;
 using Rutitas.Domain.Vehicles;
@@ -77,6 +79,9 @@ public sealed class VehiclesController(IVehicleRegistry registry, IUserRepositor
             return Error(400, "INVALID_REQUEST");
         }
 
+        var moderated = await ModerateAsync([input.Make, input.Model, input.Color], ct);
+        if (moderated is not null) return moderated;
+
         var row = await registry.RegisterAsync(actor, input.Make, input.Model, input.Color,
             input.DeclaredPassengerSeats, clock.GetUtcNow(), ct);
         logger.LogInformation("Vehicle {VehicleId} registered for owner {OwnerId}", row.VehicleId, actor);
@@ -109,6 +114,9 @@ public sealed class VehiclesController(IVehicleRegistry registry, IUserRepositor
         {
             return Error(400, "INVALID_REQUEST");
         }
+
+        var moderated = await ModerateAsync([input.Make, input.Model, input.Color], ct);
+        if (moderated is not null) return moderated;
 
         var result = await registry.UpdateAsync(actor, vehicleId, input.ExpectedVersion,
             input.Make, input.Model, input.Color, input.DeclaredPassengerSeats, clock.GetUtcNow(), ct);
@@ -162,6 +170,20 @@ public sealed class VehiclesController(IVehicleRegistry registry, IUserRepositor
         VehicleWriteDecision.InvalidSeats => Error(400, "INVALID_SEATS"),
         _ => Error(400, "INVALID_REQUEST")
     };
+
+    // Mandatory server-side text moderation (control 19). Returns null when the
+    // write may proceed; otherwise the problem response, before anything persists.
+    private async Task<IActionResult?> ModerateAsync(string?[] fields, CancellationToken ct)
+    {
+        if (TextWriteModeration.From(HttpContext) is not { } moderation) return null;
+        var verdict = await moderation.EvaluateAsync(ModerationContext.VehicleDescription, fields, ct);
+        return verdict switch
+        {
+            TextWriteVerdict.Allowed => null,
+            TextWriteVerdict.Rejected => Error(422, "TEXT_POLICY_REJECTED"),
+            _ => Error(503, "MODERATION_UNAVAILABLE")
+        };
+    }
 
     private bool OnlyQueryKeys(params string[] allowed) =>
         Request.Query.All(pair => allowed.Contains(pair.Key, StringComparer.Ordinal));

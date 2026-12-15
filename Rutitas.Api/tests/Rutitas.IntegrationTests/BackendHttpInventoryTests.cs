@@ -8,7 +8,7 @@ namespace Rutitas.IntegrationTests;
 
 public sealed class BackendHttpInventoryTests
 {
-    private static readonly string[] RuntimeOperations =
+    internal static readonly string[] RuntimeOperations =
     [
         "POST api/v1/auth/register", "POST api/v1/auth/login", "POST api/v1/auth/logout",
         "GET api/v1/users/me", "PATCH api/v1/users/me", "GET api/v1/routes", "GET api/v1/routes/{id}",

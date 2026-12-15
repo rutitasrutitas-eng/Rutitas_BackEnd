@@ -9,6 +9,7 @@ using Microsoft.Extensions.Hosting;
 using MongoDB.Driver;
 using Rutitas.Api.Services;
 using Rutitas.Application.Interfaces;
+using Rutitas.Application.Moderation;
 using Rutitas.Application.RecurringIdempotency;
 using Rutitas.Application.RecurringPublications;
 using Rutitas.Application.RecurringTrips;
@@ -147,6 +148,18 @@ public sealed class PublishedRoutesController(MongoPublicationQueries publicatio
         try
         {
             var prepared = PublicationService.PrepareCreation(actor, input);
+
+            // Mandatory server-side text moderation (control 19): after domain validation
+            // (invalid input spends no quota) and before any idempotency or persistence work.
+            if (TextWriteModeration.From(HttpContext) is { } moderation)
+            {
+                var names = new List<string?> { input.Origin?.Name, input.Destination?.Name };
+                if (!input.PickupPoints.IsDefault)
+                    names.AddRange(input.PickupPoints.Select(point => point.Location?.Name));
+                var verdict = await moderation.EvaluateAsync(ModerationContext.PublicationText, names, ct);
+                if (verdict == TextWriteVerdict.Rejected) return Error(422, "TEXT_POLICY_REJECTED");
+                if (verdict != TextWriteVerdict.Allowed) return Error(503, "MODERATION_UNAVAILABLE");
+            }
             if (!await authority.CanWriteAsync(actor, prepared, ct))
                 return Error(403, "FORBIDDEN");
 

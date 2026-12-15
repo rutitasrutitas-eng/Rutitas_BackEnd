@@ -293,8 +293,17 @@ builder.Services.AddRateLimiter(options =>
     // Consultas de rutas: 60 por minuto.
     options.AddPolicy("routes", context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?
-                .ToString() ?? "unknown",
+            // Academic USB host (adb reverse): every phone arrives as 127.0.0.1, so a per-IP
+            // window would be shared by all devices. With RateLimiting:RoutesPerAccount the
+            // same 60/min applies per authenticated account (anonymous calls stay per IP),
+            // as the moderation policies already do. Default: per IP, unchanged.
+            context.RequestServices.GetRequiredService<IConfiguration>()
+                .GetValue<bool>("RateLimiting:RoutesPerAccount") &&
+            context.User.Identity?.IsAuthenticated == true &&
+            context.User.FindFirst("sub") is { } routesSubject
+                ? "user:" + routesSubject.Value
+                : context.Connection.RemoteIpAddress?
+                    .ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 60,
@@ -460,7 +469,14 @@ builder.Services.AddSingleton<
         azureProvider: () => Rutitas.Api.Services.ContentSafetyAzureRegistration.Create(sp, configuration));
 });
 
+builder.Services.AddSingleton<
+    Rutitas.Api.Services.TextWriteModeration>();
+
+// Academic PUSH (Testing + Push:Academic:Enabled only); absent in Release and Production.
+Rutitas.Api.Services.AcademicPushRegistration.Add(builder.Services, builder.Configuration);
+
 Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
+Rutitas.Api.Services.SecurityHardening.AddServices(builder);
 var app = builder.Build();
 Rutitas.Api.Recommendations.LabRecommendations.Map(app);
 
@@ -471,6 +487,20 @@ _ = app.Services.GetRequiredService<
 // Validate isolation before the existing database startup.
 _ = app.Services.GetRequiredService<
     Rutitas.Api.Services.ContentSafetyRuntime>();
+
+// Per-account routes limiting is an academic USB-host option: refused outside Testing,
+// so Release/Production always keep the per-IP window.
+if (app.Configuration.GetValue<bool>("RateLimiting:RoutesPerAccount") &&
+    !app.Environment.IsEnvironment("Testing"))
+    throw new InvalidOperationException("RateLimiting:RoutesPerAccount is restricted to Testing.");
+
+// Academic PUSH configuration is validated before serving (fails closed outside Testing).
+_ = app.Services.GetRequiredService<
+    Rutitas.Api.Services.AcademicPushHolder>();
+
+// Mandatory text write moderation must be resolvable before serving.
+_ = app.Services.GetRequiredService<
+    Rutitas.Api.Services.TextWriteModeration>();
 
 // ========================================
 // 8. VALIDAR CONFIGURACION
@@ -631,6 +661,7 @@ if (app.Environment.IsDevelopment())
 // 11. MIDDLEWARE
 // ========================================
 
+Rutitas.Api.Services.SecurityHardening.UseSecurityHeaders(app);
 app.UseHttpsRedirection();
 app.UseRouting();
 Rutitas.Api.Maps.MapsRegistration.Use(app);
@@ -668,6 +699,8 @@ app.UseMiddleware<
 // ========================================
 
 app.MapControllers();
+Rutitas.Api.Services.SecurityHardening.MapHealth(app);
+Rutitas.Api.Services.PushP1LabEndpoints.Map(app);
 
 // ========================================
 // 13. INICIAR BACKEND

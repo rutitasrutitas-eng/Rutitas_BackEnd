@@ -1,0 +1,19 @@
+# Actualizaciones de seguridad automaticas (SCA). Los PR pasan por ci.yml y devsecops.yml.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /Rutitas.Api
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      nuget-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directory: /Rutitas.Api/Rutitas.Api
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3

@@ -1,4 +1,6 @@
+using System.Threading.Tasks;
 using MongoDB.Driver;
+using Rutitas.Application.Interfaces;
 using Rutitas.Application.Moderation;
 using Rutitas.Infrastructure.Moderation;
 using Rutitas.Infrastructure.Repositories;
@@ -26,24 +28,42 @@ public sealed class ProfilePhotoRuntime(
                 throw new InvalidOperationException("Private profile photo candidate requires Testing.");
 
             var clients = sp.GetRequiredService<IHttpClientFactory>();
+            var provider = configuration["ContentSafety:Provider"] ?? "Mock";
+            var useMock = string.Equals(provider, "Mock", StringComparison.OrdinalIgnoreCase);
+
+            // Academic local host: private photo bytes in a local folder (Testing only).
+            var localStore = configuration["ProfilePhotos:LocalStore"];
+            var useLocal = !string.IsNullOrWhiteSpace(localStore);
+
             var clientId = configuration["ProfilePhotos:Azure:ClientId"];
-            if (string.IsNullOrWhiteSpace(clientId))
+            if (!useMock && !useLocal && string.IsNullOrWhiteSpace(clientId))
                 throw new InvalidOperationException("Private profile photo storage requires a managed identity client ID.");
-            var blobs = new AzurePrivatePhotoBlobs(clients.CreateClient("ProfilePhotos.Blob"),
-                configuration["ProfilePhotos:Azure:Endpoint"] ?? string.Empty,
-                configuration["ProfilePhotos:Azure:Container"] ?? string.Empty,
-                ContentSafetyAzureRegistration.CreateTokenSource(clients, clientId, "https://storage.azure.com/"));
+
+            var endpoint = configuration["ProfilePhotos:Azure:Endpoint"] ?? "https://synthetic.blob.core.windows.net/";
+            var container = configuration["ProfilePhotos:Azure:Container"] ?? "profile-photos-testing";
+
+            Func<CancellationToken, Task<string>> tokenSource = useMock || useLocal
+                ? _ => Task.FromResult("synthetic-token")
+                : ContentSafetyAzureRegistration.CreateTokenSource(clients, clientId!, "https://storage.azure.com/");
+            var blobHttp = useLocal
+                ? new HttpClient(new LocalPrivatePhotoHandler(localStore!)) { Timeout = TimeSpan.FromSeconds(15) }
+                : clients.CreateClient("ProfilePhotos.Blob");
+            var blobs = new AzurePrivatePhotoBlobs(blobHttp, endpoint, container, tokenSource);
             var store = new MongoPrivateProfilePhotoStore(sp.GetRequiredService<IMongoDatabase>(), blobs,
                 sp.GetRequiredService<TimeProvider>());
             ProfilePhotoUploadService? upload = null;
             if (enabled)
             {
-                if (configuration["ContentSafety:Provider"] != "Azure"
-                    || sp.GetRequiredService<ContentSafetyRuntime>().ImageService is null)
-                    throw new InvalidOperationException("Private profile photos require Azure image moderation.");
-                upload = new ProfilePhotoUploadService(new SkiaImageContentValidator(),
-                    ContentSafetyAzureRegistration.Create(sp, configuration),
-                    new ModerationPolicy(ModerationPolicy.AzureVersion), store);
+                var imageService = sp.GetRequiredService<ContentSafetyRuntime>().ImageService;
+                if (imageService is null)
+                    throw new InvalidOperationException("Private profile photos require image moderation.");
+                var validator = sp.GetService<IImageContentValidator>() ?? new SkiaImageContentValidator();
+                var policy = new ModerationPolicy(useMock ? ModerationPolicy.Version : ModerationPolicy.AzureVersion);
+                IContentSafetyProvider uploadProvider = sp.GetService<IContentSafetyProvider>()
+                    ?? (useMock
+                        ? new MockContentSafetyProvider(SyntheticImageFixture.CreateApprovedPng())
+                        : ContentSafetyAzureRegistration.Create(sp, configuration));
+                upload = new ProfilePhotoUploadService(validator, uploadProvider, policy, store);
             }
             return new ProfilePhotoRuntime(store, upload, cleanup);
         });

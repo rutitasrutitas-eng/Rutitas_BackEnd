@@ -68,6 +68,54 @@ public sealed class ContentModerationService
                 "Invalid internal moderation binding.");
         }
 
+        var providerResult = await ModerateWithBudgetAsync(
+            request, cancellationToken).ConfigureAwait(false);
+
+        var decision = _policy.Evaluate(providerResult);
+
+        var result = new ModerationResult(
+            Guid.NewGuid(),
+            decision,
+            _policy.CurrentVersion,
+            _clock.GetUtcNow());
+
+        if (decision == ModerationDecision.Approved &&
+            !_store.TryRegister(result, binding))
+        {
+            throw new ModerationUnavailableException();
+        }
+
+        return result;
+    }
+
+    // Server-side gate for business writes (RF-CS-05, RNF-CS-10). It
+    // returns only the policy decision: no binding is registered and the
+    // text is never stored or logged. The caller persists nothing unless
+    // the decision is Approved.
+    public async Task<ModerationDecision> EvaluateWriteTextAsync(
+        TextModerationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!ModerationContexts.IsText(request.Context) ||
+            !ModerationTextValidation.IsValid(request.Text))
+        {
+            throw new ArgumentException(
+                "Invalid write moderation request.");
+        }
+
+        var providerResult = await ModerateWithBudgetAsync(
+            request, cancellationToken).ConfigureAwait(false);
+
+        return _policy.Evaluate(providerResult);
+    }
+
+    private async Task<ModerationProviderResult> ModerateWithBudgetAsync(
+        TextModerationRequest request,
+        CancellationToken cancellationToken)
+    {
         using var budget =
             CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken);
@@ -107,20 +155,6 @@ public sealed class ContentModerationService
                 "Moderation evaluation timed out.");
         }
 
-        var decision = _policy.Evaluate(providerResult);
-
-        var result = new ModerationResult(
-            Guid.NewGuid(),
-            decision,
-            _policy.CurrentVersion,
-            _clock.GetUtcNow());
-
-        if (decision == ModerationDecision.Approved &&
-            !_store.TryRegister(result, binding))
-        {
-            throw new ModerationUnavailableException();
-        }
-
-        return result;
+        return providerResult;
     }
 }

@@ -43,7 +43,9 @@ public sealed class RecurringWritesController(IMongoDatabase database,
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private sealed record MutationResult(int Status, object? Payload, string? Code);
+    // Events are recorded in the outbox of the same transaction (academic PUSH only).
+    private sealed record MutationResult(int Status, object? Payload, string? Code,
+        IReadOnlyList<AcademicPushEvent>? Events = null);
 
     [HttpPatch("trips/{tripInstanceId}")]
     public async Task<IActionResult> UpdateTrip(string tripInstanceId, CancellationToken ct)
@@ -175,6 +177,8 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             environment.EnvironmentName, credential);
         var credentialHash = IdempotencyCredentialRules.Hash(credential);
         var now = clock.GetUtcNow();
+        var outbox = HttpContext?.RequestServices?.GetService<AcademicPushOutbox>();
+        var eventsRecorded = false;
         try
         {
             using var session = await database.Client.StartSessionAsync(cancellationToken: ct);
@@ -201,11 +205,21 @@ public sealed class RecurringWritesController(IMongoDatabase database,
                 var payload = result.Payload is null ? null : JsonSerializer.Serialize(result.Payload, Json);
                 await store.RecordResultInTransactionAsync(transaction, intentId, binding,
                     result.Status, payload, result.Code, now, token);
+                // Outbox in the same unit: no event on rollback, none on idempotent replay.
+                eventsRecorded = false;
+                if (outbox is not null && result.Code is null && result.Events is { Count: > 0 } events)
+                {
+                    await outbox.RecordInTransactionAsync(transaction, events, now, token);
+                    eventsRecorded = true;
+                }
                 return new RecurringMutationReceipt(result.Status, payload, result.Code, false);
             }, new TransactionOptions(readConcern: ReadConcern.Snapshot,
                 readPreference: ReadPreference.Primary, writeConcern: WriteConcern.WMajority), ct);
 
             Response.Headers["Idempotency-Replayed"] = receipt.Replayed ? "true" : "false";
+            // After commit only; delivery runs in the background and never alters this response.
+            if (eventsRecorded && !receipt.Replayed)
+                HttpContext?.RequestServices?.GetService<AcademicPushDispatcher>()?.Kick();
             if (receipt.Code is not null) return Error(receipt.Status, receipt.Code);
             if (receipt.Status == 204) return NoContent();
             return new ContentResult
@@ -384,7 +398,9 @@ public sealed class RecurringWritesController(IMongoDatabase database,
             reasonCode = input.ReasonCode,
             cancelledBookings = active.Length,
             eventsRecorded = active.Length
-        }, null);
+        }, null, active.Select(booking => new AcademicPushEvent(
+            // Contract with Android: resourceId is the passenger's own bookingId.
+            AcademicPushTypes.TripCancelled, booking.Id, booking.Passenger)).ToArray());
     }
 
     private async Task<MutationResult> CreateBookingAsync(string actor, string tripId,
@@ -439,7 +455,8 @@ public sealed class RecurringWritesController(IMongoDatabase database,
         await store.InsertBookingInTransactionAsync(session, booking, ct);
         logger.LogInformation("Booking {BookingId} created for trip {TripId} by {PassengerId}",
             booking.Id, tripId, actor);
-        return new MutationResult(201, FunctionalTripsController.PassengerView(booking), null);
+        return new MutationResult(201, FunctionalTripsController.PassengerView(booking), null,
+            [new AcademicPushEvent(AcademicPushTypes.SeatRequested, booking.Id, trip.Owner)]);
     }
 
     private async Task<MutationResult> CancelBookingAsync(string actor, string bookingId,
@@ -480,7 +497,8 @@ public sealed class RecurringWritesController(IMongoDatabase database,
         await store.MarkBookingCancelledInTransactionAsync(session, booking, now,
             "PASSENGER_CANCELLED", ct);
         logger.LogInformation("Booking {BookingId} cancelled by {PassengerId}", bookingId, actor);
-        return new MutationResult(204, null, null);
+        return new MutationResult(204, null, null,
+            [new AcademicPushEvent(AcademicPushTypes.ReservationCancelled, bookingId, trip.Owner)]);
     }
 
     private static void RequireBookingDecision(CandidateReservationDecision decision)

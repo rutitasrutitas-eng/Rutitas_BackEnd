@@ -1,0 +1,60 @@
+{
+  "fixture": "p1_etag_obsoleto",
+  "status": "SYNTHETIC_LOCAL_SIMULATOR",
+  "description": "Actualizacion con If-Match de una revision superada: PUT devuelve 412 STALE_REVISION y la asociacion no cambia.",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/me/push-devices/b93cbd8e-9b0b-4ac3-b4a8-c6219f007f0b/challenges",
+        "headers": {
+          "Idempotency-Key": "979189b0-1ee8-41bf-b452-a180e9108e7c",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"purpose\":\"update\",\"publicKey\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAED0G2Tr4XDmu0C7BmZtyydtBz0FTis8PZZmF6uXlFYJDgx4D1ScQJhx5e1NW5Wn_qW33vlWGlsmguXamcqN96vw\",\"fcmToken\":\"SYNTHETIC-TOKEN-2\",\"bodySha256\":\"cf92ed67055906335a4473392e8b008387cbe810a936a604d8974faac9b52d28\",\"precondition\":\"\\\"rev-0\\\"\"}"
+      },
+      "response": {
+        "status": 202,
+        "body": "{\"challengeId\":\"M4JfomZC27ESKlqcOSXaoEimAOnScbYBS6ui8jxK5UQ\",\"expiresAtUtc\":\"2026-12-12T04:32:27Z\",\"context\":{\"environment\":\"Testing\",\"accountRef\":\"acc-lab-a\",\"sessionRef\":\"session-lab-01\",\"installationId\":\"b93cbd8e-9b0b-4ac3-b4a8-c6219f007f0b\",\"bindingRef\":\"b-lab-01\",\"generation\":\"1\",\"destinationDigest\":\"b8ea5390db8a91ec5e181137d6a589af624858012f9d67026f0775dfb1c3ce6c\",\"keyDigest\":\"780cbf48872a0bbe8d62f37d757e7ea68434b3a86cb2ae2ef454d65805661b1b\",\"purpose\":\"update\",\"idempotencyKey\":\"979189b0-1ee8-41bf-b452-a180e9108e7c\",\"precondition\":\"\\\"rev-0\\\"\",\"bodySha256\":\"cf92ed67055906335a4473392e8b008387cbe810a936a604d8974faac9b52d28\"}}",
+        "lostBeforeReachingClient": false
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/me/push-devices/b93cbd8e-9b0b-4ac3-b4a8-c6219f007f0b/challenges/M4JfomZC27ESKlqcOSXaoEimAOnScbYBS6ui8jxK5UQ/confirm",
+        "headers": {
+          "Idempotency-Key": "979189b0-1ee8-41bf-b452-a180e9108e7c",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"signature\":\"MEQCIDdWykBcNeWsWO2oTbbbrVzht5A9ZiC0dNQD1-EHjjGGAiBpo-shsZFguOBu3xWqcd2IUksIYAmnBZy-kIIvmrTEsg\"}"
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"proofTicket\":\"tyAwjIN6L8GPIuNglKnKChmd3DT5kf9Si74JPiXxyDo\",\"expiresAtUtc\":\"2026-12-12T04:29:27Z\"}",
+        "lostBeforeReachingClient": false
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/me/push-devices/b93cbd8e-9b0b-4ac3-b4a8-c6219f007f0b",
+        "headers": {
+          "Idempotency-Key": "979189b0-1ee8-41bf-b452-a180e9108e7c",
+          "If-Match": "\"rev-0\"",
+          "X-Push-Proof": "tyAwjIN6L8GPIuNglKnKChmd3DT5kf9Si74JPiXxyDo",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"platform\":\"android\",\"fcmToken\":\"SYNTHETIC-TOKEN-2\",\"preferences\":{\"reservations\":true,\"trips\":true,\"incidents\":false}}"
+      },
+      "response": {
+        "status": 412,
+        "body": "{\"error\":{\"code\":\"STALE_REVISION\",\"message\":\"sintetico\",\"requestId\":\"req-lab\"}}",
+        "lostBeforeReachingClient": false
+      }
+    }
+  ]
+}
