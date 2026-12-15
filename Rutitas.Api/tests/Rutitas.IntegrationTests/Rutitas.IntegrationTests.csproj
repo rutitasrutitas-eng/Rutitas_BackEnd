@@ -7,6 +7,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.14" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <None Include="../../../specs/push001-simulated/xunit/Fixtures/p1_respuesta_perdida_put.json" Link="PushFixtures/p1_respuesta_perdida_put.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../../Rutitas.Api/Rutitas.Api.csproj" /><ProjectReference Include="..\..\Rutitas.Infrastructure\Rutitas.Infrastructure.csproj" /></ItemGroup>
 </Project>

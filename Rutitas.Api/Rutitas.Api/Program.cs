@@ -675,6 +675,7 @@ app.UseMiddleware<
 // ========================================
 
 app.MapControllers();
+Rutitas.Api.Services.PushP1LabEndpoints.Map(app);
 
 // ========================================
 // 13. INICIAR BACKEND

@@ -1,0 +1,95 @@
+{
+  "status": "CANDIDATE_SYNTHETIC_ONLY_NOT_RATIFIED",
+  "sourceContractSha256": "4e743c4327c8042e700e6407f2f9e39fee636b0f4ff1585804eb425a860abdc3",
+  "sourceTranscriptSha256": "9319634b96b6b4552d6f34b93cc398b61fefa4fb15ea2a6a6a19cc1dd178040b",
+  "sourcePackageSha256": "952e073d72fc90c4b7ee90d87a78acb5eb712300129b0235a3ef2b1ae7759afe",
+  "transcriptSha256": "91638e128d963556b76dc9bfc4757106514d7bb367c084fcc28499fae24ffd83",
+  "transcriptBytes": 442,
+  "algorithm": "ECDSA P-256 SHA-256 ASN.1 DER",
+  "publicKeySpkiBase64Url": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELbtTE1C8Eo2rOav7u6BHOBwVOvHs9BUFUevrLsRTOCwPHWDUWNhbk1LVRd-HGl8WpuiI1IlL1benS5dLkxMhyQ",
+  "signatureDerBase64Url": "MEYCIQC1GyKBL9zv9c_9IB7I5yvBoOXdfq_tHdRPURzAgXm9ggIhALXlGkIbQGfDGgp9CruxPSkaYfq6C90f6AUGcR1oOYtS",
+  "fields": [
+    {
+      "name": "profile",
+      "value": "RUTITAS-PUSH-P1",
+      "negativeValue": "RUTITAS-PUSH-P2"
+    },
+    {
+      "name": "environment",
+      "value": "Testing",
+      "negativeValue": "Production"
+    },
+    {
+      "name": "accountRef",
+      "value": "acc-lab-a",
+      "negativeValue": "acc-lab-b"
+    },
+    {
+      "name": "sessionRef",
+      "value": "session-lab-01",
+      "negativeValue": "session-lab-02"
+    },
+    {
+      "name": "installationId",
+      "value": "550e8400-e29b-41d4-a716-446655440000",
+      "negativeValue": "550e8400-e29b-41d4-a716-446655440001"
+    },
+    {
+      "name": "bindingRef",
+      "value": "NONE",
+      "negativeValue": "binding-lab-b"
+    },
+    {
+      "name": "generation",
+      "value": "0",
+      "negativeValue": "1"
+    },
+    {
+      "name": "destinationDigest",
+      "value": "a201b5e04258c94c52a0e415b0dac378d92654d9c259567cf801a787db4a63ba",
+      "negativeValue": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "keyDigest",
+      "value": "1adcd30e204e5656eec48270187d373368b57115e2e6ba9f2359037ddc14a436",
+      "negativeValue": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "name": "purpose",
+      "value": "create",
+      "negativeValue": "update"
+    },
+    {
+      "name": "idempotencyKey",
+      "value": "02b89f32-2629-4a4d-a414-e22142769004",
+      "negativeValue": "02b89f32-2629-4a4d-a414-e22142769005"
+    },
+    {
+      "name": "precondition",
+      "value": "*",
+      "negativeValue": "\"rev-1\""
+    },
+    {
+      "name": "challengeId",
+      "value": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "negativeValue": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"
+    },
+    {
+      "name": "nonce",
+      "value": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+      "negativeValue": "ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A"
+    },
+    {
+      "name": "bodySha256",
+      "value": "389d00ec89514515f9d7de1a943f53b56a75a499d35fb281ffb0c624348a7ef8",
+      "negativeValue": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "name": "expiresAtUtc",
+      "value": "2026-12-05T18:05:00Z",
+      "negativeValue": "2026-12-05T18:05:01Z"
+    }
+  ],
+  "syntheticBodyUtf8": "{\"platform\":\"android\",\"fcmToken\":\"SYNTHETIC-ONLY\",\"preferences\":{\"reservations\":true,\"trips\":true,\"incidents\":false}}",
+  "note": "Nueva clave sintetica; solo cambia keyDigest (campo 9) frente al transcript original. No contiene clave privada. Fecha fija de fixture; no autoriza operacion vigente."
+}

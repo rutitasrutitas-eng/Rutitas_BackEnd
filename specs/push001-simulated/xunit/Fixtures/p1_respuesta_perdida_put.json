@@ -1,0 +1,81 @@
+{
+  "fixture": "p1_respuesta_perdida_put",
+  "status": "SYNTHETIC_LOCAL_SIMULATOR",
+  "description": "PUT confirmado en servidor pero la respuesta se pierde; el cliente repite con el MISMO K, ticket y bytes; el servidor reproduce 201 + ETag sin un segundo commit.",
+  "exchanges": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/me/push-devices/a46c2f5d-c400-4096-9e57-7b2ef4abce6d/challenges",
+        "headers": {
+          "Idempotency-Key": "8073feda-da96-4f89-b8c4-1315475587e5",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"purpose\":\"create\",\"publicKey\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzGoMB1soynJInU4--WirgzSm-5OHip--2maE_7BU-4kGrJ-j81Ogr5MnDR6v-UH1EhqDyQmaWLjBnmJVfMBLEw\",\"fcmToken\":\"SYNTHETIC-TOKEN-1\",\"bodySha256\":\"df1a247d5d9d3c1270a1091dfad58acf08508847f97006b96d97d9c93efdb791\",\"precondition\":\"*\"}"
+      },
+      "response": {
+        "status": 202,
+        "body": "{\"challengeId\":\"MwSl3i91mlRIJle0EtaOfXnyUNL20H1-Ehski1Fznpk\",\"expiresAtUtc\":\"2026-12-12T04:32:27Z\",\"context\":{\"environment\":\"Testing\",\"accountRef\":\"acc-lab-a\",\"sessionRef\":\"session-lab-01\",\"installationId\":\"a46c2f5d-c400-4096-9e57-7b2ef4abce6d\",\"bindingRef\":\"NONE\",\"generation\":\"0\",\"destinationDigest\":\"67c5c34e40368377cce631ade3004aa3e04e8e417496bce6567229e4936dfcf1\",\"keyDigest\":\"50e05ece70b1161f08341386ad1f34650b1c323cba15ff69604287442b98a409\",\"purpose\":\"create\",\"idempotencyKey\":\"8073feda-da96-4f89-b8c4-1315475587e5\",\"precondition\":\"*\",\"bodySha256\":\"df1a247d5d9d3c1270a1091dfad58acf08508847f97006b96d97d9c93efdb791\"}}",
+        "lostBeforeReachingClient": false
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/me/push-devices/a46c2f5d-c400-4096-9e57-7b2ef4abce6d/challenges/MwSl3i91mlRIJle0EtaOfXnyUNL20H1-Ehski1Fznpk/confirm",
+        "headers": {
+          "Idempotency-Key": "8073feda-da96-4f89-b8c4-1315475587e5",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"signature\":\"MEUCIAttjt3TbJ5AdnuwShWvpFRuoTddtHLJ2GzzCzn6XCCpAiEA--CYT-cCxTS8pIeZAztAJU0edNRM5LrA9e-5GQekoGQ\"}"
+      },
+      "response": {
+        "status": 200,
+        "body": "{\"proofTicket\":\"I0xMBCevAcq90QCpwwqZ_UKDqufxch_FZPwLLhrmTGQ\",\"expiresAtUtc\":\"2026-12-12T04:29:27Z\"}",
+        "lostBeforeReachingClient": false
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/me/push-devices/a46c2f5d-c400-4096-9e57-7b2ef4abce6d",
+        "headers": {
+          "Idempotency-Key": "8073feda-da96-4f89-b8c4-1315475587e5",
+          "If-None-Match": "*",
+          "X-Push-Proof": "I0xMBCevAcq90QCpwwqZ_UKDqufxch_FZPwLLhrmTGQ",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"platform\":\"android\",\"fcmToken\":\"SYNTHETIC-TOKEN-1\",\"preferences\":{\"reservations\":true,\"trips\":true,\"incidents\":false}}"
+      },
+      "response": {
+        "status": 201,
+        "etag": "\"rev-1\"",
+        "body": "{\"installationId\":\"a46c2f5d-c400-4096-9e57-7b2ef4abce6d\",\"bindingId\":\"b-lab-01\",\"status\":\"active\",\"preferences\":{\"reservations\":true,\"trips\":true,\"incidents\":false},\"updatedAtUtc\":\"2026-12-12T04:00:00Z\"}",
+        "lostBeforeReachingClient": true
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/me/push-devices/a46c2f5d-c400-4096-9e57-7b2ef4abce6d",
+        "headers": {
+          "Idempotency-Key": "8073feda-da96-4f89-b8c4-1315475587e5",
+          "If-None-Match": "*",
+          "X-Push-Proof": "I0xMBCevAcq90QCpwwqZ_UKDqufxch_FZPwLLhrmTGQ",
+          "Content-Type": "application/json",
+          "Authorization": "Bearer <jwt-sintetico>"
+        },
+        "body": "{\"platform\":\"android\",\"fcmToken\":\"SYNTHETIC-TOKEN-1\",\"preferences\":{\"reservations\":true,\"trips\":true,\"incidents\":false}}"
+      },
+      "response": {
+        "status": 201,
+        "etag": "\"rev-1\"",
+        "body": "{\"installationId\":\"a46c2f5d-c400-4096-9e57-7b2ef4abce6d\",\"bindingId\":\"b-lab-01\",\"status\":\"active\",\"preferences\":{\"reservations\":true,\"trips\":true,\"incidents\":false},\"updatedAtUtc\":\"2026-12-12T04:00:00Z\"}",
+        "lostBeforeReachingClient": false
+      }
+    }
+  ]
+}

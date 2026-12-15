@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../Rutitas.Api/Rutitas.Application/Push/SimulatedPushRegistration.cs" Link="SimulatedPushRegistration.cs" />
+    <Compile Include="../../../Rutitas.Api/Rutitas.Application/Push/PushP1Signature.cs" Link="PushP1Signature.cs" />
+    <Compile Include="../../../Rutitas.Api/Rutitas.Infrastructure/Repositories/PushRegistrationCommitService.cs" Link="PushRegistrationCommitService.cs" />
+    <Compile Include="../../../Rutitas.Api/Rutitas.Infrastructure/Repositories/PushP1ChallengeFlow.cs" Link="PushP1ChallengeFlow.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" PrivateAssets="all" />
+    <None Update="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
