@@ -460,6 +460,9 @@ builder.Services.AddSingleton<
         azureProvider: () => Rutitas.Api.Services.ContentSafetyAzureRegistration.Create(sp, configuration));
 });
 
+builder.Services.AddSingleton<
+    Rutitas.Api.Services.TextWriteModeration>();
+
 Rutitas.Api.Recommendations.LabRecommendations.Add(builder.Services);
 var app = builder.Build();
 Rutitas.Api.Recommendations.LabRecommendations.Map(app);
@@ -471,6 +474,10 @@ _ = app.Services.GetRequiredService<
 // Validate isolation before the existing database startup.
 _ = app.Services.GetRequiredService<
     Rutitas.Api.Services.ContentSafetyRuntime>();
+
+// Mandatory text write moderation must be resolvable before serving.
+_ = app.Services.GetRequiredService<
+    Rutitas.Api.Services.TextWriteModeration>();
 
 // ========================================
 // 8. VALIDAR CONFIGURACION

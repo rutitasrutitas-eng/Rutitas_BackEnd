@@ -4,7 +4,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Rutitas.Api.Services;
 using Rutitas.Application.Interfaces;
+using Rutitas.Application.Moderation;
 using Rutitas.Domain.Entities;
 
 namespace Rutitas.Api.Controllers;
@@ -158,6 +160,20 @@ public sealed class UsersController : ControllerBase
             return InvalidRequest(errors);
         }
 
+        if (updateDisplayName &&
+            TextWriteModeration.From(HttpContext) is { } moderation)
+        {
+            var verdict = await moderation.EvaluateAsync(
+                ModerationContext.ProfileDescription,
+                [displayName],
+                cancellationToken);
+
+            if (verdict != TextWriteVerdict.Allowed)
+            {
+                return ModerationProblem(verdict);
+            }
+        }
+
         var updatedUser = await _users.UpdateProfileAsync(
             userId,
             displayName,
@@ -185,6 +201,27 @@ public sealed class UsersController : ControllerBase
             Title = "User is not available.",
             Status = 401
         });
+    }
+
+    private IActionResult ModerationProblem(TextWriteVerdict verdict)
+    {
+        var rejected = verdict == TextWriteVerdict.Rejected;
+        var status = rejected ? 422 : 503;
+
+        return new ObjectResult(new ProblemDetails
+        {
+            Title = rejected
+                ? "Text rejected by moderation policy."
+                : "Moderation unavailable.",
+            Status = status,
+            Extensions =
+            {
+                ["code"] = rejected
+                    ? "TEXT_POLICY_REJECTED"
+                    : "MODERATION_UNAVAILABLE"
+            }
+        })
+        { StatusCode = status };
     }
 
     private IActionResult InvalidRequest(
